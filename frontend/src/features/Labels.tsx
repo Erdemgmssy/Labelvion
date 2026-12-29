@@ -7,6 +7,7 @@ import { RequestError } from '../app/RequestError';
 import { useQuery } from '../app/useQuery';
 import { errorMessage } from '../locales/messages';
 import type { Messages } from '../locales/messages';
+import { labelColor } from './editor/colors';
 
 export function Labels({ projectId, text }: { projectId: string; text: Messages }) {
   const url = `${projectPath(projectId)}/labels`;
@@ -54,7 +55,7 @@ export function Labels({ projectId, text }: { projectId: string; text: Messages 
       <ul className="class-list">
         {labels.data?.map((label) => (
           <li key={label.id}>
-            <span className="class-name"><span className="class-dot" aria-hidden="true" />{label.name}</span>
+            <span className="class-name"><span className="class-dot" style={{ background: labelColor(label.id, label.sort_order) }} aria-hidden="true" />{label.name}</span>
             <div className="actions">
               <button type="button" disabled={busy} onClick={() => { setError(''); setEditingName(label.name); setActive({ mode: 'rename', label }); }}>{text.rename}</button>
               <button className="danger-text" type="button" disabled={busy} onClick={() => { setError(''); setActive({ mode: 'delete', label }); }}>{text.delete}</button>

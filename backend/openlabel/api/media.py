@@ -2,7 +2,6 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 import sqlite3
 from tempfile import SpooledTemporaryFile
-from typing import Literal
 
 from anyio import Semaphore
 import cv2
@@ -15,6 +14,9 @@ from starlette.datastructures import FormData, UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
 from starlette.requests import ClientDisconnect
 
+from openlabel.api.annotations import (
+    Annotation, AssetSplit, AssetStatus, annotation_payload, annotation_request_schema, get_asset_row, read_annotations, save_annotation_set,
+)
 from openlabel.api.errors import ApiError
 from openlabel.api.projects import project_row
 from openlabel.storage.database import connect
@@ -24,8 +26,6 @@ from openlabel.storage.media import display_name, media_file, store_image
 MAX_BODY_BYTES = 100 * 1024 * 1024
 MAX_FILES = 20
 CHUNK_BYTES = 64 * 1024
-AssetStatus = Literal["pending", "labeled", "negative"]
-AssetSplit = Literal["unassigned", "train", "val", "test"]
 
 
 class Asset(BaseModel):
@@ -43,6 +43,19 @@ class AssetPage(BaseModel):
     page: int
     page_size: int
     total: int
+
+
+class AssetDetail(Asset):
+    annotations: list[Annotation]
+
+
+class AssetNavigation(BaseModel):
+    items: list[Asset]
+    position: int
+    total: int
+    previous_id: str | None
+    next_id: str | None
+    outside_filter: bool
 
 
 class UploadResult(BaseModel):
@@ -64,11 +77,16 @@ def require_project(database_path: Path, project_id: str) -> None:
         project_row(connection, project_id)
 
 
-def asset_row(connection: sqlite3.Connection, project_id: str, asset_id: str) -> sqlite3.Row:
-    row = connection.execute("SELECT * FROM assets WHERE project_id = ? AND id = ?", (project_id, asset_id)).fetchone()
-    if row is None:
-        raise ApiError(404, "asset_not_found")
-    return row
+def asset_filter(project_id: str, status: AssetStatus | None, split: AssetSplit | None) -> tuple[str, list[str]]:
+    clauses = ["project_id = ?"]
+    values = [project_id]
+    if status is not None:
+        clauses.append("status = ?")
+        values.append(status)
+    if split is not None:
+        clauses.append("split = ?")
+        values.append(split)
+    return " AND ".join(clauses), values
 
 
 async def parse_upload(request: Request) -> FormData:
@@ -116,15 +134,7 @@ def media_router(root: Path, database_path: Path) -> APIRouter:
         page: int = Query(1, ge=1, le=1_000_000),
         page_size: int = Query(24, ge=1, le=100),
     ) -> AssetPage:
-        filters = ["project_id = ?"]
-        values: list[str] = [project_id]
-        if status is not None:
-            filters.append("status = ?")
-            values.append(status)
-        if split is not None:
-            filters.append("split = ?")
-            values.append(split)
-        where = " AND ".join(filters)
+        where, values = asset_filter(project_id, status, split)
         with connect(database_path, read_only=True, named_rows=True) as connection:
             connection.execute("BEGIN")
             project_row(connection, project_id)
@@ -136,14 +146,42 @@ def media_router(root: Path, database_path: Path) -> APIRouter:
             return AssetPage(items=[Asset(**dict(row)) for row in rows], page=page, page_size=page_size, total=total)
 
     @router.get("/{asset_id}")
-    def get_asset(project_id: str, asset_id: str) -> Asset:
+    def get_asset(project_id: str, asset_id: str) -> AssetDetail:
         with connect(database_path, read_only=True, named_rows=True) as connection:
-            return Asset(**dict(asset_row(connection, project_id, asset_id)))
+            connection.execute("BEGIN")
+            asset = get_asset_row(connection, project_id, asset_id)
+            return AssetDetail(**dict(asset), annotations=read_annotations(connection, project_id, asset_id))
+
+    @router.put("/{asset_id}/annotation-set", openapi_extra=annotation_request_schema())
+    async def put_annotations(project_id: str, asset_id: str, request: Request) -> AssetDetail:
+        data = await annotation_payload(request)
+        saved = await run_in_threadpool(save_annotation_set, database_path, project_id, asset_id, data)
+        return AssetDetail(**saved)
+
+    @router.get("/{asset_id}/navigation")
+    def navigation(project_id: str, asset_id: str, status: AssetStatus | None = None, split: AssetSplit | None = None) -> AssetNavigation:
+        where, values = asset_filter(project_id, status, split)
+        with connect(database_path, read_only=True, named_rows=True) as connection:
+            connection.execute("BEGIN")
+            anchor = connection.execute("SELECT rowid AS sequence, * FROM assets WHERE project_id = ? AND id = ?", (project_id, asset_id)).fetchone()
+            if anchor is None:
+                raise ApiError(404, "asset_not_found")
+            sequence = anchor["sequence"]
+            newer = connection.execute(f"SELECT * FROM assets WHERE {where} AND rowid > ? ORDER BY rowid ASC LIMIT 4", (*values, sequence)).fetchall()
+            older = connection.execute(f"SELECT * FROM assets WHERE {where} AND rowid < ? ORDER BY rowid DESC LIMIT 4", (*values, sequence)).fetchall()
+            before = connection.execute(f"SELECT count(*) FROM assets WHERE {where} AND rowid > ?", (*values, sequence)).fetchone()[0]
+            outside = (status is not None and anchor["status"] != status) or (split is not None and anchor["split"] != split)
+            total = connection.execute(f"SELECT count(*) FROM assets WHERE {where}", values).fetchone()[0] + int(outside)
+            return AssetNavigation(
+                items=[Asset(**dict(row)) for row in [*reversed(newer), anchor, *older]],
+                position=before + 1, total=total, outside_filter=outside,
+                previous_id=newer[0]["id"] if newer else None, next_id=older[0]["id"] if older else None,
+            )
 
     @router.get("/{asset_id}/media")
     def get_media(project_id: str, asset_id: str, thumbnail: bool = False) -> FileResponse:
         with connect(database_path, read_only=True, named_rows=True) as connection:
-            asset = asset_row(connection, project_id, asset_id)
+            asset = get_asset_row(connection, project_id, asset_id)
         path = media_file(root, asset["id"], asset["media_path"], thumbnail=thumbnail)
         if not path.is_file():
             raise ApiError(404, "media_missing")

@@ -7,8 +7,10 @@ import { RequestError } from '../app/RequestError';
 import { useQuery } from '../app/useQuery';
 import { errorMessage } from '../locales/messages';
 import type { Locale, Messages } from '../locales/messages';
+import { editorMessages } from '../locales/editor';
 import { Gallery } from './Gallery';
 import { Labels } from './Labels';
+import type { GalleryContext } from './editor/navigation';
 
 export function ProjectList({ text, locale }: { text: Messages; locale: Locale }) {
   const projects = useQuery<Project[]>(projectsPath);
@@ -50,6 +52,10 @@ export function ProjectList({ text, locale }: { text: Messages; locale: Locale }
           <a className="project-card" href={`#/projects/${project.id}`} key={project.id}>
             <span className="project-symbol" aria-hidden="true">▦</span><span className="project-arrow" aria-hidden="true">↗</span>
             <h2>{project.name}</h2><p>{text.objectDetection}</p>
+            <span className="project-progress"><span>{text.totalImages(project.image_count)}</span>
+              <span>{editorMessages[locale].projectListCompletion(project.completed_count, project.image_count)}</span></span>
+            <progress aria-label={editorMessages[locale].progress(project.completed_count, project.image_count)}
+              max={Math.max(project.image_count, 1)} value={project.completed_count} />
             <span className="created">{text.opened} · {new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }).format(new Date(project.created_at))}</span>
           </a>
         ))}
@@ -66,7 +72,7 @@ export function ProjectList({ text, locale }: { text: Messages; locale: Locale }
   );
 }
 
-export function ProjectDetail({ id, text }: { id: string; text: Messages }) {
+export function ProjectDetail({ id, text, locale, context }: { id: string; text: Messages; locale: Locale; context: GalleryContext }) {
   const project = useQuery<Project>(projectPath(id));
   const [tab, setTab] = useState<'gallery' | 'classes'>('gallery');
   return (
@@ -80,7 +86,7 @@ export function ProjectDetail({ id, text }: { id: string; text: Messages }) {
           <button type="button" aria-pressed={tab === 'gallery'} onClick={() => setTab('gallery')}>{text.gallery}</button>
           <button type="button" aria-pressed={tab === 'classes'} onClick={() => setTab('classes')}>{text.classes}</button>
         </nav>
-        <div hidden={tab !== 'gallery'}><Gallery projectId={id} text={text} /></div>
+        <div hidden={tab !== 'gallery'}><Gallery projectId={id} text={text} editor={editorMessages[locale]} context={context} /></div>
         {tab === 'classes' && <Labels projectId={id} text={text} />}
       </>}
     </>

@@ -6,20 +6,27 @@ import { RequestError } from '../app/RequestError';
 import { useQuery } from '../app/useQuery';
 import { errorMessage } from '../locales/messages';
 import type { Messages } from '../locales/messages';
+import type { EditorMessages } from '../locales/editor';
+import { galleryRoute } from './editor/navigation';
+import type { GalleryContext } from './editor/navigation';
 
 const statuses = ['pending', 'labeled', 'negative'] as const;
 const splits = ['unassigned', 'train', 'val', 'test'] as const;
 
-function AssetImage({ src, name, unavailable, lazy }: { src: string; name: string; unavailable: string; lazy?: boolean }) {
+function AssetImage(props: { src: string; name: string; unavailable: string; lazy?: boolean }) {
+  return <ImageState key={props.src} {...props} />;
+}
+
+function ImageState({ src, name, unavailable, lazy }: { src: string; name: string; unavailable: string; lazy?: boolean }) {
   const [failed, setFailed] = useState(false);
   return failed ? <span className="missing-preview">{unavailable}</span>
     : <img src={src} alt={name} loading={lazy ? 'lazy' : 'eager'} onError={() => setFailed(true)} />;
 }
 
-export function Gallery({ projectId, text }: { projectId: string; text: Messages }) {
-  const [page, setPage] = useState(1);
-  const [status, setStatus] = useState('');
-  const [split, setSplit] = useState('');
+export function Gallery({ projectId, text, editor, context }: { projectId: string; text: Messages; editor: EditorMessages; context: GalleryContext }) {
+  const [page, setPage] = useState(context.page);
+  const [status, setStatus] = useState(context.status);
+  const [split, setSplit] = useState(context.split);
   const [preview, setPreview] = useState<Asset>();
   const [results, setResults] = useState<UploadResult[]>([]);
   const [progress, setProgress] = useState<number | null>(null);
@@ -31,6 +38,10 @@ export function Gallery({ projectId, text }: { projectId: string; text: Messages
   const pageCount = Math.max(1, Math.ceil((images.data?.total ?? 0) / (images.data?.page_size ?? 24)));
 
   useEffect(() => () => upload.current?.abort(), []);
+
+  useEffect(() => {
+    if (images.data && page > pageCount) setPage(pageCount);
+  }, [images.data, page, pageCount]);
 
   async function importFiles(files: File[]) {
     if (!files.length || upload.current) return;
@@ -68,7 +79,8 @@ export function Gallery({ projectId, text }: { projectId: string; text: Messages
       {progress !== null && <div className="upload-progress"><span role="status">{progress === 100 ? text.preparingImages : text.uploadProgress(progress)}</span>
         <progress aria-label={text.importImages} max={100} value={progress} /></div>}
       {uploadError && <p className="error" role="alert">{errorMessage(text, uploadError)}</p>}
-      {results.length > 0 && <section className="panel upload-results" aria-live="polite"><h2>{text.uploadResults}</h2>
+      {results.length > 0 && <section className="panel upload-results" aria-live="polite"><div className="upload-result-heading"><h2>{text.uploadResults}</h2>
+        <button type="button" className="icon-button" aria-label={text.dismissResults} onClick={() => setResults([])}>×</button></div>
         <ul>{results.map((result, index) => <li key={`${index}-${result.name}`}><span>{result.name}</span>
           <span className={result.error ? 'error-text' : 'success-text'}>{result.error ? errorMessage(text, result.error) : text.uploaded}</span>
         </li>)}</ul>
@@ -88,11 +100,11 @@ export function Gallery({ projectId, text }: { projectId: string; text: Messages
       {images.error && <RequestError code={images.error} text={text} retry={images.refresh} />}
       {images.data?.items.length === 0 && <div className="empty"><h2>{text.noImages}</h2><p>{text.noImagesHint}</p></div>}
       <div className="asset-grid">
-        {images.data?.items.map((asset) => <button key={asset.id} type="button" className="asset-card" onClick={() => setPreview(asset)}>
+        {images.data?.items.map((asset) => <article key={asset.id} className="asset-card"><button type="button" className="asset-open" onClick={() => setPreview(asset)}>
           <span className="asset-thumb"><AssetImage src={assetMedia(projectId, asset.id, true)} name="" unavailable={text.previewMissing} lazy /></span>
           <span className="asset-info"><strong title={asset.original_name}>{asset.original_name}</strong>
-            <span>{asset.width} × {asset.height} <span aria-hidden="true">·</span> {text[asset.status]}</span></span>
-        </button>)}
+            <span>{asset.width} × {asset.height} <span aria-hidden="true">·</span> <span className={`editor-badge badge-${asset.status}`}>{text[asset.status]}</span></span></span>
+        </button><a className="asset-edit" href={galleryRoute(projectId, { status, split, page }, asset.id)}>{editor.edit} <span aria-hidden="true">→</span></a></article>)}
       </div>
       {images.data && pageCount > 1 && <div className="pagination">
         <button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)}>{text.previous}</button>
@@ -102,6 +114,7 @@ export function Gallery({ projectId, text }: { projectId: string; text: Messages
       {preview && <Dialog title={preview.original_name} close={() => setPreview(undefined)} closeText={text.close} wide>
         <div className="large-preview"><AssetImage src={assetMedia(projectId, preview.id)} name={preview.original_name} unavailable={text.previewMissing} /></div>
         <p className="preview-details">{preview.width} × {preview.height} · {text[preview.status]} · {text[preview.split]}</p>
+        <div className="actions editor-dialog-actions"><a className="editor-action-link" href={galleryRoute(projectId, { status, split, page }, preview.id)}>{editor.edit}</a></div>
       </Dialog>}
     </section>
   );

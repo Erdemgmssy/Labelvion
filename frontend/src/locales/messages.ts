@@ -37,6 +37,7 @@ const english = {
   uploadProgress: (percent: number) => `Uploading ${percent}%`,
   preparingImages: 'Preparing images…',
   uploadResults: 'Import results',
+  dismissResults: 'Dismiss import results',
   uploaded: 'Imported',
   retryRequest: 'Try again',
   status: 'Status',
@@ -77,6 +78,12 @@ const english = {
     database_busy: 'The database is busy. Try again.',
     write_forbidden: 'Open this page from the local OpenLabel address to make changes.',
     request_failed: 'The request could not be completed.',
+    invalid_annotation_set: 'Review the boxes and image status before saving.',
+    box_out_of_bounds: 'A box extends beyond the image.',
+    invalid_annotation_label: 'A box uses a class that is no longer available in this project.',
+    annotation_id_in_use: 'A box identifier is already used by another image.',
+    annotation_body_limit: 'The annotation set exceeds the allowed size.',
+    revision_conflict: 'A newer version was saved for this image.',
   },
 };
 
@@ -119,6 +126,7 @@ const turkish: typeof english = {
   uploadProgress: (percent) => `Yükleniyor %${percent}`,
   preparingImages: 'Görüntüler hazırlanıyor…',
   uploadResults: 'İçe aktarma sonuçları',
+  dismissResults: 'İçe aktarma sonuçlarını kapat',
   uploaded: 'İçe aktarıldı',
   retryRequest: 'Tekrar dene',
   status: 'Durum',
@@ -159,6 +167,12 @@ const turkish: typeof english = {
     database_busy: 'Veritabanı meşgul. Tekrar dene.',
     write_forbidden: 'Değişiklik yapmak için sayfayı yerel OpenLabel adresinden aç.',
     request_failed: 'İstek tamamlanamadı.',
+    invalid_annotation_set: 'Kaydetmeden önce kutuları ve görüntü durumunu kontrol et.',
+    box_out_of_bounds: 'Bir kutu görüntünün dışına taşıyor.',
+    invalid_annotation_label: 'Bir kutu bu projede artık kullanılamayan bir sınıfa ait.',
+    annotation_id_in_use: 'Bir kutu kimliği başka bir görüntüde kullanılıyor.',
+    annotation_body_limit: 'Etiket kümesi izin verilen boyutu aşıyor.',
+    revision_conflict: 'Bu görüntünün daha yeni bir sürümü kaydedildi.',
   },
 };
 

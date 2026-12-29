@@ -20,6 +20,8 @@ class Project(BaseModel):
     name: str
     task_type: str
     created_at: str
+    image_count: int = 0
+    completed_count: int = 0
 
 
 class Label(BaseModel):
@@ -64,7 +66,12 @@ def projects_router(database_path: Path) -> APIRouter:
     @router.get("")
     def list_projects() -> list[Project]:
         with connect(database_path, read_only=True, named_rows=True) as connection:
-            rows = connection.execute("SELECT * FROM projects ORDER BY created_at DESC, id")
+            rows = connection.execute(
+                """SELECT p.*, count(a.id) AS image_count,
+                          coalesce(sum(a.status IN ('labeled', 'negative')), 0) AS completed_count
+                   FROM projects p LEFT JOIN assets a ON a.project_id = p.id
+                   GROUP BY p.id ORDER BY p.created_at DESC, p.id"""
+            )
             return [Project(**dict(row)) for row in rows]
 
     @router.post("", status_code=201)
@@ -78,7 +85,13 @@ def projects_router(database_path: Path) -> APIRouter:
     @router.get("/{project_id}")
     def get_project(project_id: str) -> Project:
         with connect(database_path, read_only=True, named_rows=True) as connection:
-            return Project(**dict(project_row(connection, project_id)))
+            connection.execute("BEGIN")
+            project = dict(project_row(connection, project_id))
+            counts = connection.execute(
+                "SELECT count(*), coalesce(sum(status IN ('labeled', 'negative')), 0) FROM assets WHERE project_id = ?",
+                (project_id,),
+            ).fetchone()
+            return Project(**project, image_count=counts[0], completed_count=counts[1])
 
     @router.get("/{project_id}/labels")
     def list_labels(project_id: str) -> list[Label]:

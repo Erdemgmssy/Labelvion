@@ -3,6 +3,8 @@ export interface Project {
   name: string;
   task_type: string;
   created_at: string;
+  image_count: number;
+  completed_count: number;
 }
 
 export interface Label {
@@ -31,6 +33,33 @@ export interface AssetPage {
   total: number;
 }
 
+export interface Annotation {
+  id: string;
+  label_id: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface AnnotationContent {
+  annotations: Annotation[];
+  status: AssetStatus;
+  split: AssetSplit;
+}
+
+export interface AnnotationSet extends AnnotationContent { base_revision: number }
+export interface AssetDetail extends Asset, AnnotationContent {}
+
+export interface AssetNavigation {
+  items: Asset[];
+  previous_id: string | null;
+  next_id: string | null;
+  position: number;
+  total: number;
+  outside_filter: boolean;
+}
+
 export interface UploadResult {
   name: string;
   asset_id: string | null;
@@ -38,14 +67,14 @@ export interface UploadResult {
 }
 
 export class ApiError extends Error {
-  constructor(readonly code: string) { super(code); }
+  constructor(readonly code: string, readonly status?: number) { super(code); }
 }
 
-function responseError(payload: unknown): ApiError {
+function responseError(payload: unknown, status: number): ApiError {
   if (payload && typeof payload === 'object' && 'code' in payload && typeof payload.code === 'string') {
-    return new ApiError(payload.code);
+    return new ApiError(payload.code, status);
   }
-  return new ApiError('request_failed');
+  return new ApiError('request_failed', status);
 }
 
 export const projectsPath = '/api/v1/projects';
@@ -57,17 +86,19 @@ export function projectPath(id: string): string {
 
 export async function read<T>(url: string, signal?: AbortSignal): Promise<T> {
   const response = await fetch(url, { signal, cache: 'no-store' });
-  if (!response.ok) throw responseError(await response.json().catch(() => null));
+  if (!response.ok) throw responseError(await response.json().catch(() => null), response.status);
   return response.json() as Promise<T>;
 }
 
-export async function write<T>(url: string, method: 'POST' | 'PATCH' | 'DELETE', name?: string): Promise<T> {
+export async function write<T>(
+  url: string, method: 'POST' | 'PATCH' | 'PUT' | 'DELETE', data?: string | AnnotationSet, signal?: AbortSignal,
+): Promise<T> {
   const headers = new Headers({ [clientHeader]: 'web' });
-  if (name !== undefined) headers.set('Content-Type', 'application/json');
+  if (data !== undefined) headers.set('Content-Type', 'application/json');
   const response = await fetch(url, {
-    method, headers, body: name === undefined ? undefined : JSON.stringify({ name }),
+    method, headers, signal, body: data === undefined ? undefined : JSON.stringify(typeof data === 'string' ? { name: data } : data),
   });
-  if (!response.ok) throw responseError(await response.json().catch(() => null));
+  if (!response.ok) throw responseError(await response.json().catch(() => null), response.status);
   return response.status === 204 ? undefined as T : response.json() as Promise<T>;
 }
 
@@ -78,8 +109,19 @@ export function assetQuery(projectId: string, page: number, status: string, spli
   return `${projectPath(projectId)}/assets?${query}`;
 }
 
+export function assetPath(projectId: string, assetId: string): string {
+  return `${projectPath(projectId)}/assets/${encodeURIComponent(assetId)}`;
+}
+
 export function assetMedia(projectId: string, assetId: string, thumbnail = false): string {
-  return `${projectPath(projectId)}/assets/${encodeURIComponent(assetId)}/media${thumbnail ? '?thumbnail=true' : ''}`;
+  return `${assetPath(projectId, assetId)}/media${thumbnail ? '?thumbnail=true' : ''}`;
+}
+
+export function navigationPath(projectId: string, assetId: string, status: string, split: string): string {
+  const query = new URLSearchParams();
+  if (status) query.set('status', status);
+  if (split) query.set('split', split);
+  return `${assetPath(projectId, assetId)}/navigation${query.size ? `?${query}` : ''}`;
 }
 
 export function uploadAssets(
@@ -99,7 +141,7 @@ export function uploadAssets(
       if (request.status >= 200 && request.status < 300 && Array.isArray(request.response)) {
         resolve(request.response as UploadResult[]);
       } else {
-        reject(responseError(request.response));
+        reject(responseError(request.response, request.status));
       }
     };
     request.onerror = () => reject(new ApiError('request_failed'));

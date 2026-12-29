@@ -29,4 +29,19 @@ describe('workspace API', () => {
     expect(assetQuery('a/b', 3, 'pending', '')).toBe('/api/v1/projects/a%2Fb/assets?page=3&status=pending');
     expect(assetMedia('a/b', 'a?b', true)).toBe('/api/v1/projects/a%2Fb/assets/a%3Fb/media?thumbnail=true');
   });
+
+  it('preserves revision conflict status and passes an abort signal for a structured PUT', async () => {
+    const fetchStub = vi.fn().mockResolvedValue(Response.json({ code: 'revision_conflict' }, { status: 409 }));
+    vi.stubGlobal('fetch', fetchStub);
+    const signal = new AbortController().signal;
+    const payload = { base_revision: 2, annotations: [], status: 'negative', split: 'test' } as const;
+    const url = '/api/v1/projects/example/assets/image/annotation-set';
+
+    await expect(write(url, 'PUT', { ...payload, annotations: [] }, signal)).rejects.toMatchObject({ status: 409, code: 'revision_conflict' });
+    expect(fetchStub.mock.calls[0][0]).toBe(url);
+    const options = fetchStub.mock.calls[0][1];
+    expect(options.signal).toBe(signal);
+    expect(options.headers.get('x-openlabel-client')).toBe('web');
+    expect(JSON.parse(options.body)).toEqual(payload);
+  });
 });

@@ -1,6 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { isServiceReady } from '../api/health';
 import { ProjectDetail, ProjectList } from '../features/Projects';
+import { Editor } from '../features/editor/Editor';
+import { parseProjectRoute } from '../features/editor/navigation';
 import { localeStorageKey, messages, resolveLocale } from '../locales/messages';
 import type { Locale } from '../locales/messages';
 
@@ -19,11 +21,23 @@ export function App() {
   const [attempt, setAttempt] = useState(0);
   const [status, setStatus] = useState<ConnectionStatus>('checking');
   const [route, setRoute] = useState(() => window.location.hash);
+  const routeRef = useRef(route);
+  const guard = useRef<(() => boolean) | null>(null);
+  const navigationGuard = useCallback((check: (() => boolean) | null) => { guard.current = check; }, []);
   const text = messages[locale];
-  const projectId = /^#\/projects\/([a-f0-9]{32})$/.exec(route)?.[1];
+  const { projectId, assetId, context } = parseProjectRoute(route);
 
   useEffect(() => {
-    const navigate = () => setRoute(window.location.hash);
+    const navigate = () => {
+      const destination = window.location.hash;
+      if (destination === routeRef.current) return;
+      if (guard.current && !guard.current()) {
+        window.history.replaceState(null, '', routeRef.current);
+        return;
+      }
+      routeRef.current = destination;
+      setRoute(destination);
+    };
     window.addEventListener('hashchange', navigate);
     return () => window.removeEventListener('hashchange', navigate);
   }, []);
@@ -70,8 +84,11 @@ export function App() {
           </div>
         </div>
       </header>
-      <main className="workspace">
-        {projectId ? <ProjectDetail key={projectId} id={projectId} text={text} /> : <ProjectList text={text} locale={locale} />}
+      <main className={assetId ? 'workspace editor-workspace' : 'workspace'}>
+        {projectId && assetId ? <Editor key={`${projectId}/${assetId}`} projectId={projectId} assetId={assetId}
+          context={context} text={text} locale={locale} navigationGuard={navigationGuard} />
+          : projectId ? <ProjectDetail key={projectId} id={projectId} context={context} text={text} locale={locale} />
+            : <ProjectList text={text} locale={locale} />}
       </main>
     </div>
   );
