@@ -1,0 +1,117 @@
+export interface Project {
+  id: string;
+  name: string;
+  task_type: string;
+  created_at: string;
+}
+
+export interface Label {
+  id: string;
+  name: string;
+  sort_order: number;
+}
+
+export type AssetStatus = 'pending' | 'labeled' | 'negative';
+export type AssetSplit = 'unassigned' | 'train' | 'val' | 'test';
+
+export interface Asset {
+  id: string;
+  original_name: string;
+  width: number;
+  height: number;
+  status: AssetStatus;
+  split: AssetSplit;
+  revision: number;
+}
+
+export interface AssetPage {
+  items: Asset[];
+  page: number;
+  page_size: number;
+  total: number;
+}
+
+export interface UploadResult {
+  name: string;
+  asset_id: string | null;
+  error: string | null;
+}
+
+export class ApiError extends Error {
+  constructor(readonly code: string) { super(code); }
+}
+
+function responseError(payload: unknown): ApiError {
+  if (payload && typeof payload === 'object' && 'code' in payload && typeof payload.code === 'string') {
+    return new ApiError(payload.code);
+  }
+  return new ApiError('request_failed');
+}
+
+export const projectsPath = '/api/v1/projects';
+const clientHeader = 'X-OpenLabel-Client';
+
+export function projectPath(id: string): string {
+  return `${projectsPath}/${encodeURIComponent(id)}`;
+}
+
+export async function read<T>(url: string, signal?: AbortSignal): Promise<T> {
+  const response = await fetch(url, { signal, cache: 'no-store' });
+  if (!response.ok) throw responseError(await response.json().catch(() => null));
+  return response.json() as Promise<T>;
+}
+
+export async function write<T>(url: string, method: 'POST' | 'PATCH' | 'DELETE', name?: string): Promise<T> {
+  const headers = new Headers({ [clientHeader]: 'web' });
+  if (name !== undefined) headers.set('Content-Type', 'application/json');
+  const response = await fetch(url, {
+    method, headers, body: name === undefined ? undefined : JSON.stringify({ name }),
+  });
+  if (!response.ok) throw responseError(await response.json().catch(() => null));
+  return response.status === 204 ? undefined as T : response.json() as Promise<T>;
+}
+
+export function assetQuery(projectId: string, page: number, status: string, split: string): string {
+  const query = new URLSearchParams({ page: String(page) });
+  if (status) query.set('status', status);
+  if (split) query.set('split', split);
+  return `${projectPath(projectId)}/assets?${query}`;
+}
+
+export function assetMedia(projectId: string, assetId: string, thumbnail = false): string {
+  return `${projectPath(projectId)}/assets/${encodeURIComponent(assetId)}/media${thumbnail ? '?thumbnail=true' : ''}`;
+}
+
+export function uploadAssets(
+  projectId: string, files: File[], onProgress: (value: number) => void, signal: AbortSignal,
+): Promise<UploadResult[]> {
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    const abort = () => request.abort();
+    if (signal.aborted) { reject(new ApiError('upload_interrupted')); return; }
+    request.open('POST', `${projectPath(projectId)}/assets`);
+    request.setRequestHeader(clientHeader, 'web');
+    request.responseType = 'json';
+    request.upload.onprogress = (event) => {
+      if (event.lengthComputable) onProgress(Math.round(event.loaded * 100 / event.total));
+    };
+    request.onload = () => {
+      if (request.status >= 200 && request.status < 300 && Array.isArray(request.response)) {
+        resolve(request.response as UploadResult[]);
+      } else {
+        reject(responseError(request.response));
+      }
+    };
+    request.onerror = () => reject(new ApiError('request_failed'));
+    request.onabort = () => reject(new ApiError('upload_interrupted'));
+    request.onloadend = () => signal.removeEventListener('abort', abort);
+    signal.addEventListener('abort', abort, { once: true });
+    const form = new FormData();
+    files.forEach((file) => form.append('files', file));
+    request.send(form);
+  });
+}
+
+export function errorCode(error: unknown): string {
+  return error instanceof ApiError ? error.code : 'request_failed';
+}

@@ -1,0 +1,108 @@
+import { useEffect, useRef, useState } from 'react';
+import { assetMedia, assetQuery, errorCode, uploadAssets } from '../api/workspace';
+import type { Asset, AssetPage, UploadResult } from '../api/workspace';
+import { Dialog } from '../app/Dialog';
+import { RequestError } from '../app/RequestError';
+import { useQuery } from '../app/useQuery';
+import { errorMessage } from '../locales/messages';
+import type { Messages } from '../locales/messages';
+
+const statuses = ['pending', 'labeled', 'negative'] as const;
+const splits = ['unassigned', 'train', 'val', 'test'] as const;
+
+function AssetImage({ src, name, unavailable, lazy }: { src: string; name: string; unavailable: string; lazy?: boolean }) {
+  const [failed, setFailed] = useState(false);
+  return failed ? <span className="missing-preview">{unavailable}</span>
+    : <img src={src} alt={name} loading={lazy ? 'lazy' : 'eager'} onError={() => setFailed(true)} />;
+}
+
+export function Gallery({ projectId, text }: { projectId: string; text: Messages }) {
+  const [page, setPage] = useState(1);
+  const [status, setStatus] = useState('');
+  const [split, setSplit] = useState('');
+  const [preview, setPreview] = useState<Asset>();
+  const [results, setResults] = useState<UploadResult[]>([]);
+  const [progress, setProgress] = useState<number | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const [uploadError, setUploadError] = useState('');
+  const input = useRef<HTMLInputElement>(null);
+  const upload = useRef<AbortController | null>(null);
+  const images = useQuery<AssetPage>(assetQuery(projectId, page, status, split));
+  const pageCount = Math.max(1, Math.ceil((images.data?.total ?? 0) / (images.data?.page_size ?? 24)));
+
+  useEffect(() => () => upload.current?.abort(), []);
+
+  async function importFiles(files: File[]) {
+    if (!files.length || upload.current) return;
+    setUploadError('');
+    setResults([]);
+    if (files.length > 20) { setUploadError('too_many_files'); return; }
+    if (files.reduce((size, file) => size + file.size, 0) >= 100 * 1024 * 1024) { setUploadError('body_limit'); return; }
+    const request = new AbortController();
+    upload.current = request;
+    setProgress(0);
+    try {
+      setResults(await uploadAssets(projectId, files, setProgress, request.signal));
+      setPage(1);
+      images.refresh();
+    } catch (failure) {
+      if (!request.signal.aborted) setUploadError(errorCode(failure));
+    } finally {
+      upload.current = null;
+      if (!request.signal.aborted) setProgress(null);
+    }
+  }
+
+  return (
+    <section className="gallery" aria-label={text.gallery}>
+      <div className={`dropzone${dragging ? ' is-dragging' : ''}`}
+        onDragOver={(event) => { event.preventDefault(); if (progress === null) setDragging(true); }}
+        onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false); }}
+        onDrop={(event) => { event.preventDefault(); setDragging(false); void importFiles(Array.from(event.dataTransfer.files)); }}>
+        <div className="upload-icon" aria-hidden="true">↑</div>
+        <div className="drop-copy"><h2>{text.importImages}</h2><p>{text.dropImages}</p><small>{text.uploadRules}</small></div>
+        <input ref={input} type="file" accept=".jpg,.jpeg,.png,image/jpeg,image/png" multiple hidden
+          onChange={(event) => { const files = Array.from(event.target.files ?? []); event.target.value = ''; void importFiles(files); }} />
+        <button className="primary" type="button" disabled={progress !== null} onClick={() => input.current?.click()}>{text.chooseFiles}</button>
+      </div>
+      {progress !== null && <div className="upload-progress"><span role="status">{progress === 100 ? text.preparingImages : text.uploadProgress(progress)}</span>
+        <progress aria-label={text.importImages} max={100} value={progress} /></div>}
+      {uploadError && <p className="error" role="alert">{errorMessage(text, uploadError)}</p>}
+      {results.length > 0 && <section className="panel upload-results" aria-live="polite"><h2>{text.uploadResults}</h2>
+        <ul>{results.map((result, index) => <li key={`${index}-${result.name}`}><span>{result.name}</span>
+          <span className={result.error ? 'error-text' : 'success-text'}>{result.error ? errorMessage(text, result.error) : text.uploaded}</span>
+        </li>)}</ul>
+      </section>}
+      <div className="gallery-toolbar">
+        <h2>{images.data ? text.totalImages(images.data.total) : text.gallery}</h2>
+        <div className="filters">
+          <label>{text.status}<select value={status} onChange={(event) => { setPage(1); setStatus(event.target.value); }}>
+            <option value="">{text.allStatuses}</option>{statuses.map((item) => <option key={item} value={item}>{text[item]}</option>)}
+          </select></label>
+          <label>{text.split}<select value={split} onChange={(event) => { setPage(1); setSplit(event.target.value); }}>
+            <option value="">{text.allSplits}</option>{splits.map((item) => <option key={item} value={item}>{text[item]}</option>)}
+          </select></label>
+        </div>
+      </div>
+      {images.loading && <p role="status">{text.loading}</p>}
+      {images.error && <RequestError code={images.error} text={text} retry={images.refresh} />}
+      {images.data?.items.length === 0 && <div className="empty"><h2>{text.noImages}</h2><p>{text.noImagesHint}</p></div>}
+      <div className="asset-grid">
+        {images.data?.items.map((asset) => <button key={asset.id} type="button" className="asset-card" onClick={() => setPreview(asset)}>
+          <span className="asset-thumb"><AssetImage src={assetMedia(projectId, asset.id, true)} name="" unavailable={text.previewMissing} lazy /></span>
+          <span className="asset-info"><strong title={asset.original_name}>{asset.original_name}</strong>
+            <span>{asset.width} × {asset.height} <span aria-hidden="true">·</span> {text[asset.status]}</span></span>
+        </button>)}
+      </div>
+      {images.data && pageCount > 1 && <div className="pagination">
+        <button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)}>{text.previous}</button>
+        <span>{text.page(page, pageCount)}</span>
+        <button type="button" disabled={page >= pageCount} onClick={() => setPage(page + 1)}>{text.next}</button>
+      </div>}
+      {preview && <Dialog title={preview.original_name} close={() => setPreview(undefined)} closeText={text.close} wide>
+        <div className="large-preview"><AssetImage src={assetMedia(projectId, preview.id)} name={preview.original_name} unavailable={text.previewMissing} /></div>
+        <p className="preview-details">{preview.width} × {preview.height} · {text[preview.status]} · {text[preview.split]}</p>
+      </Dialog>}
+    </section>
+  );
+}

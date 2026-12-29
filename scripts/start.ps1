@@ -28,7 +28,7 @@ function Assert-PortAvailable {
 }
 
 function Start-OpenLabelProcess {
-    param([string]$Name, [string]$Executable, [string[]]$Arguments, [string]$Directory)
+    param([string]$Name, [string]$Executable, [string[]]$Arguments, [string]$Directory, [string]$StopFile)
 
     $process = Start-Process -FilePath $Executable -ArgumentList $Arguments -WorkingDirectory $Directory `
         -WindowStyle Hidden -PassThru `
@@ -41,6 +41,7 @@ function Start-OpenLabelProcess {
         ProcessId = $process.Id
         Executable = $Executable
         StartedAt = $process.StartTime.ToFileTimeUtc()
+        StopFile = $StopFile
     }
     $records.Add($processRecord)
     ConvertTo-Json -InputObject $records.ToArray() | Set-Content -LiteralPath $statePath -Encoding utf8
@@ -97,8 +98,9 @@ try {
     $records = [Collections.Generic.List[object]]::new()
     try {
         $backendUrl = 'http://127.0.0.1:8000'
+        $stopFile = "stop-$([guid]::NewGuid().ToString('N')).signal"
         $backendProcess = Start-OpenLabelProcess -Name 'backend' -Executable $python -Directory $backend `
-            -Arguments @('-m', 'uvicorn', 'openlabel.main:create_app', '--factory', '--host', '127.0.0.1', '--port', '8000', '--no-proxy-headers')
+            -StopFile $stopFile -Arguments @('-m', 'openlabel.serve', "../.run/$stopFile")
         Wait-OpenLabelHealth -Url $backendUrl -Process $backendProcess
 
         $appUrl = $backendUrl

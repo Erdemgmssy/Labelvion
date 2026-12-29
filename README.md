@@ -2,7 +2,7 @@
 
 OpenLabel, makine öğrenmesi geliştiricilerinin veri setlerini kendi bilgisayarlarında oluşturması, etiketlemesi, kontrol etmesi ve dışa aktarması için planlanan ücretsiz, açık kaynaklı bir platformdur. İlk hedef, Windows'ta tek kullanıcının yerel görüntülerden bir nesne tespiti veri seti hazırlamasıdır.
 
-Plan ve Aşama 1 onaylandı. Windows geliştirme iskeleti, yerel sağlık kontrolü ve dil seçici hazır. Etiketleme iş akışı sonraki aşamalarda eklenecek. OpenLabel [MIT lisanslıdır](LICENSE).
+Windows altyapısı, proje ve sınıf yönetimi, JPEG/PNG içe aktarma, galeri ve görüntü önizleme hazır. Türkçe ve İngilizce arayüzde bir proje oluşturup veri setinin görüntülerini ve sınıflarını hazırlayabilirsin. Kutu etiketleme ve dışa aktarma sonraki aşamalarda. OpenLabel [MIT lisanslıdır](LICENSE).
 
 ## İlk sürümde kullanıcı akışı
 
@@ -23,14 +23,14 @@ Plan ve Aşama 1 onaylandı. Windows geliştirme iskeleti, yerel sağlık kontro
 | İşletim sistemi | Windows 11 Pro x64, derleme 26300 | İlk platform hedefi Windows x64. |
 | PowerShell | 7.7.1, geçerli yürütme ilkesi `RemoteSigned` | Belgelenen komutlar PowerShell uyumlu olacak. Gerekirse `npm.cmd` ve sanal ortamın Python yürütülebilir dosyası doğrudan çağrılabilecek. |
 | Git | 2.56.0.windows.1 | Yerel depo `main` dalıyla oluşturuldu. |
-| Python ve pip | Varsayılan `python` 3.10.11. `py -3.13` Anaconda üzerinden 3.13.9 açıyor. | Proje `.venv` içinde Python 3.13.9 x64 ve pip 25.2 ile doğrulandı. |
-| SQLite | Python 3.10 ile 3.40.1, Python 3.13 ile 3.51.0 | Python'un `sqlite3` modülü kullanılacak. Ayrı bir SQLite servisi gerekmiyor. |
+| Python ve pip | Varsayılan `python` 3.10.11. `py -3.13` Anaconda üzerinden 3.13.9 açıyor. | Proje `.venv` içinde taşınabilir Python 3.13.17 x64 ve pip 26.2.2 ile doğrulandı. |
+| SQLite | Proje `.venv` içinde SQLite 3.55.0. | Python standart `sqlite3` modülü, doğrulanmış yerel Windows x64 DLL’ini yükler. |
 | Node.js ve npm | Global Node.js 20.19.6, npm 10.8.2 | Bu proje `.tools` altındaki taşınabilir Node.js 24.24.0 ve npm 11.21.3 ile doğrulandı. |
 | C: boş alan | Yaklaşık 131 GiB | Uygulama verisi ve dışa aktarma arşivleri yerel diskte tutulacak. |
 
 Node.js 20, Vite 8'in belirtilen asgari sürüm koşulunu karşılasa da destek ömrünü tamamlamış durumda. Python 3.13 desteklenen bir dal. Sürüm seçimi için [Node.js sürüm takvimi](https://nodejs.org/en/about/previous-releases), [Vite 8 gereksinimleri](https://vite.dev/blog/announcing-vite8.html) ve [Python sürüm takvimi](https://devguide.python.org/versions/).
 
-## Aşama 1'i çalıştırma
+## OpenLabel'i çalıştırma
 
 PowerShell 7 ile proje kökünde çalıştır. Mevcut çalışma alanında `.venv`, proje içi Node.js ve npm bağımlılıkları hazır.
 
@@ -41,16 +41,14 @@ Invoke-RestMethod http://127.0.0.1:5173/api/v1/health -NoProxy
 .\scripts\stop.ps1
 ```
 
-Derlenmiş frontend'i FastAPI üzerinden sunmak için `.\scripts\start.ps1 -Production` komutunu kullan ve `http://127.0.0.1:8000` adresini aç. Bu mod için `frontend/dist` gerekir. Geliştirme modunda kullanılacak başka bir Node.js 24 yürütülebilir dosyası `-NodeExecutable` ile verilebilir. Yerel başlatma kayıtları `.run` altında, uygulama verisi varsayılan olarak `%LOCALAPPDATA%\OpenLabel\data` altında tutulur. Test için `OPENLABEL_DATA_DIR` ortam değişkeniyle ayrı bir dizin seçilebilir.
+Derlenmiş frontend'i FastAPI üzerinden sunmak için `.\scripts\start.ps1 -Production` komutunu kullan ve `http://127.0.0.1:8000` adresini aç. Bu mod için `frontend/dist` gerekir. Geliştirme modunda kullanılacak başka bir Node.js 24 yürütülebilir dosyası `-NodeExecutable` ile verilebilir. Yerel başlatma kayıtları `.run` altında, uygulama verisi varsayılan olarak `%LOCALAPPDATA%\OpenLabel\data` altında tutulur. Test için `OPENLABEL_DATA_DIR` ortam değişkeniyle ayrı bir dizin seçilebilir. Durdurma sırasında backend’e önce kontrollü kapanma sinyali gönderilir.
 
 ### Yeni bir çalışma alanı kurma
 
-Windows x64 için Python 3.13 ve Node.js 24 gerekir. Mevcut bir Node.js 24 kullan veya [resmî taşınabilir ZIP](https://nodejs.org/dist/v24.24.0/) dosyasını SHA256 özetiyle karşılaştırıp `.tools\node-v24.24.0-win-x64` altına aç. Aşağıdaki komutlar taşınabilir sürümü varsa yalnızca geçerli PowerShell sürecinin `PATH` değerine ekler.
+Windows x64 için `setup-python.ps1`, proje içine Python 3.13.17 ve WAL-reset düzeltmeli SQLite 3.55.0 kurar. Python ve SQLite arşivlerinin özetlerini ve `.venv` içinden yüklenen kütüphanenin kaynak kimliğini doğrular. Eski bir `.venv` varsa onu ayrı bir adla sakladıktan sonra kurulum komutunu çalıştır. Mevcut bir Node.js 24 kullan veya [resmî taşınabilir ZIP](https://nodejs.org/dist/v24.24.0/) dosyasını SHA256 özetiyle karşılaştırıp `.tools\node-v24.24.0-win-x64` altına aç. Komutlar taşınabilir Node sürümünü varsa yalnızca geçerli PowerShell sürecinin `PATH` değerine ekler.
 
 ```powershell
-py -3.13 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install --only-binary=:all: -r backend/requirements/dev-windows-x64.txt
-.\.venv\Scripts\python.exe -m pip check
+.\scripts\setup-python.ps1
 
 $localNode = Join-Path $PWD '.tools\node-v24.24.0-win-x64'
 if (Test-Path (Join-Path $localNode 'node.exe')) {
@@ -70,5 +68,6 @@ Otomatik testler kendi geçici veritabanlarını ve sentetik PNG örneğini kull
 ## Belgeler
 
 - [ROADMAP.md](ROADMAP.md) — Açık kaynak araç karşılaştırması, MVP kabul ölçütleri ve geliştirme aşamaları.
+- [PROJECT_STATUS.md](PROJECT_STATUS.md) — Uygulanan özellikler, testler, açık noktalar ve sonraki aşama.
 - [ARCHITECTURE.md](ARCHITECTURE.md) — Klasör planı, veri modeli, API, bağımlılıklar ve veri saklama kararları.
 - [AGENTS.md](AGENTS.md) — Depoda çalışan geliştiriciler ve kodlama ajanları için çalışma kuralları.

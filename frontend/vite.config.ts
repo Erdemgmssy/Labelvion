@@ -9,7 +9,7 @@ export default defineConfig({
     strictPort: true,
     cors: false,
     proxy: {
-      '/api': 'http://127.0.0.1:8000',
+      '/api': { target: 'http://127.0.0.1:8000', changeOrigin: false },
     },
   },
 });
