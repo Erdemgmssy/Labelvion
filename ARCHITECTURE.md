@@ -1,0 +1,117 @@
+# OpenLabel teknik mimarisi
+
+Bu belge onaylanan MVP tasarımını açıklar. Aşama 1 çekirdeği ilk SQLite şemasını, sağlık ucunu ve iki dilli arayüz iskeletini içerir. Diğer uçlar ve kullanıcı akışları ilgili yol haritası aşamalarında uygulanacak.
+
+## Çalışma modeli
+
+OpenLabel modüler bir monolit olarak çalışır. FastAPI API'yi ve üretim modunda derlenmiş React arayüzünü aynı `http://127.0.0.1` adresinden sunar. Geliştirme modunda Vite `/api` çağrılarını yerel FastAPI sürecine yönlendirir. Üretim derlemesini kullanmak için Node.js gerekmez. MVP tek kullanıcı, tek yerel sunucu süreci ve yerel disk hedefler.
+
+Tarayıcı görüntüleri ve çizim araçlarını gösterir. Backend doğrulama, kalıcı kayıt, medya erişimi ve dışa aktarmadan sorumludur. SQLite proje verilerini, dosya sistemi görüntüleri saklar. Kullanıcı ayarları ve arayüz varlıkları yereldir. İlk geliştirici kurulumu için paket indirme gerekebilir. Sürümün çevrim dışı kullanım testi kurulum tamamlandıktan sonra yapılır.
+
+## Planlanan klasörler
+
+```text
+OpenLabel/
+├── README.md
+├── ROADMAP.md
+├── ARCHITECTURE.md
+├── AGENTS.md
+├── LICENSE
+├── .gitignore
+├── backend/
+│   ├── pyproject.toml           # Python paket ve araç yapılandırması
+│   ├── requirements/            # Windows için sabitlenmiş bağımlılıklar
+│   ├── openlabel/
+│   │   ├── api/                 # HTTP uçları ve Pydantic şemaları
+│   │   ├── domain/              # Geometri ve iş kuralları
+│   │   ├── services/            # İçe alım, kayıt, kalite ve dışa aktarım
+│   │   ├── storage/             # SQLite ve yerel dosya erişimi
+│   │   ├── imaging/             # OpenCV çözümleme ve önizlemeler
+│   │   ├── exporters/           # YOLO ve COCO dönüştürücüleri
+│   │   └── migrations/          # Sıralı SQL şema değişiklikleri
+│   └── tests/
+├── frontend/
+│   ├── package.json
+│   ├── package-lock.json
+│   └── src/
+│       ├── app/                 # Uygulama kabuğu ve gezinme
+│       ├── features/            # Projeler, etiketleme, kalite, dışa aktarım
+│       ├── api/                 # Tipli HTTP istemcisi
+│       └── locales/             # Türkçe ve İngilizce sözlükler
+└── scripts/                     # Windows geliştirme ve çalıştırma komutları
+```
+
+API uçları servisleri çağırır. Servisler saf iş kurallarını kullanır ve depolama işlemlerini koordine eder. Dışa aktarıcılar salt okunur veri seti görünümünü alır. Çalışma verisi varsayılan olarak `%LOCALAPPDATA%\OpenLabel\data` altında tutulur. Konum `OPENLABEL_DATA_DIR` ile değiştirilebilir. Burada `openlabel.sqlite3`, `media/`, `thumbnails/` ve geçici dosyalar için `tmp/` bulunur. Türetilmiş küçük önizlemeler yeniden üretilebilir.
+
+## Veri modeli ve kayıt
+
+| Varlık | Temel alanlar ve kurallar |
+| --- | --- |
+| `projects` | Kimlik, ad, `object_detection` görev türü ve oluşturulma zamanı. |
+| `labels` | Proje, ad ve kalıcı sıra. Proje içinde etiket adı benzersizdir. Kullanımdaki etiketin silinmesi engellenir. |
+| `assets` | Proje, özgün dosya adı, göreli medya yolu, kaynak içerik özeti, piksel boyutları, durum, küme ve `revision`. Özdeş dosya, proje içinde yeniden eklenmez. |
+| `annotations` | Görüntü, sınıf ve kutunun `x`, `y`, `width`, `height` değerleri. Veritabanı ilişkileri sınıf ile görüntünün aynı projeye ait olmasını sağlar. |
+
+- Görüntüler `pending`, `labeled` veya `negative` olur. `labeled` en az bir kutu, `negative` sıfır kutu gerektirir. `pending` durumunda taslak kutular kaydedilebilir. Küme `unassigned`, `train`, `val` veya isteğe bağlı `test` olarak saklanır. Aynı görüntü birden fazla kümeye girmez.
+- Tek koordinat kaynağı, etiketleyiciye gösterilen yönü düzeltilmiş görüntünün sol üst köşesi ve doğal piksel boyutlarıdır. Kutular sonlu sayılarla saklanır, genişlik ve yükseklik sıfırdan büyük ve kutu görüntü sınırları içinde olmalıdır. Ekran yakınlaştırması ve kaydırma kaydedilen koordinatları değiştirmez.
+- Görüntünün kutuları, durumu, kümesi ve revizyonu tek SQLite işlemi içinde kaydedilir. Güncelleme, istemcinin yüklediği revizyonu gerektirir. Eski revizyon `409 Conflict` döndürür ve arayüz kullanıcıya taslağı koruyarak sunucudaki değişikliği görme yolu sunar. Kaydetme geri bildirimi ancak sunucu işlemi tamamladığında başarı gösterir.
+- Aşama 3'te otomatik kayıt kısa bir beklemeden sonra aynı revizyonlu kayıt ucuna gider. İstemci görüntü başına en çok bir kayıt isteğini etkin tutar ve aradaki düzenlemeleri son onaylı revizyonla sıraya alır. Arayüz bekliyor, kaydediliyor, kaydedildi, hata ve çakışma durumlarını gösterir. `409` sonrasında otomatik yeniden yazma durur. Kullanıcı sunucu sürümünü görüp taslağın nasıl ele alınacağını seçer.
+- Tarayıcı yerel veritabanında proje, görüntü, düzenleme kimliği ve temel revizyonla bir kurtarma taslağı saklanır. Ayrı sekmelerin taslakları birbirinin üzerine yazılmaz. Onay yalnız gönderilen taslağı temizler. Undo/Redo düzenleme geçmişine dayanır. Önceden sunucuya yazılmış bir değişikliğin geri alınması güncel revizyonla yeni kayıt olarak gönderilir. Kararsız bağlantıda, sekme kapanışında ve yeniden açılışta taslak kurtarma sınanır.
+- Her SQLite bağlantısında yabancı anahtar denetimi ve yazma bekleme süresi ayarlanır. Yerel diskte WAL ile kısa işlemler kullanılır. Medya hazırlama ve ZIP üretimi sırasında yazma işlemi açık kalmaz. SQL parametreleri bağlanır ve göçler şema sürümüne göre sırayla uygulanır. Yedek ve geri yükleme testi, servis kapalıyken veri klasörünün birlikte kopyalanmasını kapsar. [SQLite WAL kılavuzu](https://www.sqlite.org/wal.html)
+- Bu makinede Aşama 1 SQLite 3.51.0 ile doğrulandı. Göç başlangıçta tek yazıcıyla tamamlanır ve sağlık ucu salt okunurdur. Çok bağlantılı WAL yazma uçlarından önce Python'un bağlandığı SQLite sürümünde WAL-reset düzeltmesi doğrulanacak. [SQLite WAL-reset açıklaması](https://www.sqlite.org/wal.html#walreset)
+
+## API ve arayüz
+
+| Planlanan uç | İşlev |
+| --- | --- |
+| `GET /api/v1/health` | SQLite şeması okunabiliyorsa `200` ve `status: ok`, `database: ok`. Hazırlık kaybında `503` ve `unavailable` değerleri. |
+| `GET`, `POST /api/v1/projects` | Proje listeleme ve oluşturma. |
+| `GET`, `POST /api/v1/projects/{projectId}/labels` | Sınıf listeleme ve ekleme. |
+| `PATCH`, `DELETE /api/v1/projects/{projectId}/labels/{labelId}` | Sınıf adı düzenleme ve kullanılmayan sınıfı silme. |
+| `GET /api/v1/projects/{projectId}/assets` | Sayfalı görüntü listesi, durum ve küme filtreleri. |
+| `POST /api/v1/projects/{projectId}/assets` | Çoklu dosya içe alımı ve dosya bazında sonuç. |
+| `GET /api/v1/projects/{projectId}/assets/{assetId}` | Görüntü meta verisi, kutular ve kayıt revizyonu. |
+| `GET /api/v1/projects/{projectId}/assets/{assetId}/media` | Yönetilen görüntü veya küçük önizleme. |
+| `PUT /api/v1/projects/{projectId}/assets/{assetId}/annotation-set` | Revizyon denetimli toplu kayıt. |
+| `POST /api/v1/projects/{projectId}/splits` | Oran ve seed ile küme ön izlemesi ve ayrı onayla atama. |
+| `GET /api/v1/projects/{projectId}/quality` | Durum sayıları, sınıf dağılımı, eksik medya ve dışa aktarma uyarıları. |
+| `POST /api/v1/projects/{projectId}/exports` | Format seçimi, ön kontrol ve ZIP yanıtı. |
+
+FastAPI OpenAPI şemasını yayınlar. API hataları sabit İngilizce hata kodu ve ilgili alanları içerir. React bunları seçili dilde gösterir. Etiketleyici görüntü katmanı üzerinde SVG kutuları ve işaretçileri kullanır. `Pointer Events` ve ters koordinat dönüşümü çizimi doğal piksel düzlemine taşır. Sınıf seçimi, gezinme ve kaydetme klavyeden yapılabilir. CSS değişkenleri ileride koyu tema eklenmesini kolaylaştırır.
+
+Aşama 4'te küme bölmesi, tamamlanmış adayları kalıcı görüntü kimliğine göre sıralar ve sürümlenmiş seed tabanlı karıştırmayla oranlara göre dağıtır. Oranlar toplamı %100 olmalı ve eğitim ile doğrulama oranları sıfırdan büyük olmalı. Test oranı sıfır olabilir. Yuvarlama ve eşitlik kuralları sabit tutulur. Var olan atamalara uygulanacak değişiklikler ön izlemede gösterilir. Onay sırasında aday veya revizyon değişmişse yeniden ön izleme istenir. Bölme ve revizyon güncellemeleri tek işlemde uygulanır. Sınıf dağılımı ve ilerleme grafikleri API'nin kayıtlı sayılarından beslenir ve değerler metin olarak da okunabilir.
+
+## Medya, gizlilik ve hata kurtarma
+
+- Sunucu gerçek ağ arayüzlerine açılmaz. Beklenen `Host` ve yazma isteklerinde aynı kaynak doğrulanır. Yazma uçları uygulama istemcisinin özel başlığını ister ve geniş CORS izni verilmez. Geliştirme proxy'si bu kurallarla birlikte test edilir. Yerel veri klasörüne erişim işletim sistemi kullanıcısının izinlerine tabidir.
+- Kullanıcı dosya adı görüntüleme için saklanır. Disk yolları uygulamanın ürettiği kimliklerden oluşur. Uzantı, dosya imzası, biçime özel boyut başlığı ve çözümleme sonucu doğrulanır. İlk ayarlanabilir sınırlar dosya başına 20 MiB, görüntü başına 40 megapiksel, istek başına 20 dosya ve 100 MiB toplam gövdedir. Gövde sınırı multipart ayrıştırması öncesindeki okuma sırasında uygulanır. Çözümleme ve küçük önizleme üretimi sınırlı eşzamanlılıkla yürütülür. [OWASP dosya yükleme rehberi](https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html)
+- OpenCV, baytlardan görüntü çözümler. JPEG EXIF yönü bir kez uygulanır ve piksel sonucu EXIF olmadan yeniden kodlanır. PNG saydamlığı korunur. Etiketleyici ve dışa aktarıcı aynı yönetilen görüntüyü kullanır. Kaynak dosyalar kullanıcının seçtiği konumda kalır. Yön ve saydamlık testleri bu davranışı doğrular. [OpenCV görüntü kodlayıcı belgeleri](https://docs.opencv.org/4.x/d4/da8/group__imgcodecs.html)
+- Her dosya aynı disk üzerindeki geçici alanda hazırlanır ve yönetilen konumuna taşındıktan sonra metadata işlemi tamamlanır. Metadata kaydı başarısız olursa medya temizlenir. Başlangıçta yarım kalan geçici veya kayıtsız yönetilen dosyalar tespit edilir. Kayıtlı bir dosya eksikse kalite denetimi bunu gösterir ve ilgili dışa aktarımı durdurur. İçe alım diğer dosyaların sonuçlarını ayrı ayrı bildirir.
+- Galeri sayfalanır ve önizlemeler ihtiyaç halinde yüklenir. Arşiv geçici diskte oluşturulur ve tamamlandıktan sonra dosya yanıtıyla iletilir. Başarısız veya kesilen işlemlerin geçici çıktılarını temizlemek için istek sonu ve başlangıç kontrolleri kullanılır.
+
+## Dışa aktarma sözleşmesi
+
+- Yalnız `labeled` ve `negative` durumundaki, `train`, `val` veya `test` kümesine atanmış görüntüler alınır. `pending` ve atanmamış görüntü sayıları dışa aktarma ön izlemesinde gösterilir. Eğitim ve doğrulama kümelerinde en az bir tamamlanmış görüntü ve eğitim kümesinde en az bir kutu gerekir. Test kümesi tamamlanmış görüntü içerdiğinde pakete eklenir. Arşiv etiket ve sınıf verilerinin tutarlı bir SQLite anlık görünümünden hazırlanır.
+- YOLO Detection, `images/{train,val}`, `labels/{train,val}` ve `data.yaml` üretir. Test kümesi varsa `images/test`, `labels/test` ve YAML `test` alanı da oluşturulur. Her satır sıfır tabanlı sınıf indeksi ve normalize edilmiş merkez `x`, merkez `y`, genişlik ve yükseklik içerir. Negatif örnek için boş `.txt` kullanılır. Sınıf sırası tanım sırasından, arşiv dosya adları ise görüntü kimliğinden türetilir. [Ultralytics YOLO Detection biçimi](https://docs.ultralytics.com/datasets/detect/)
+- COCO Detection, aynı görüntü kümelerini ve her küme için `images`, `annotations`, `categories` içeren JSON üretir. Kutu `[x, y, width, height]`, `area` kutu alanı, `iscrowd` ise `0` olur. Negatif örnek görüntü listesinde yer alır ve kutu kaydı oluşturmaz. COCO kimlikleri pozitif tam sayılardır. [COCO API](https://github.com/cocodataset/cocoapi), [CVAT COCO biçim rehberi](https://docs.cvat.ai/docs/dataset_management/formats/format-coco/)
+- Format üretimi eğitim çerçevesi gerektirmez. `json` ve `zipfile` standart kütüphaneden kullanılır. YOLO YAML çıktısı için sabit alanlar ve JSON ile kaçışlanan sınıf adları kullanılır. Sonraki görev türleri için ayrı dışa aktarma kuralları eklenecek.
+
+## MVP sonrası genişletmeler
+
+YOLO ve COCO içe aktarıcıları sınıfları, kutuları ve küme bilgilerini aynı proje sözleşmesine dönüştürecek. Perceptual hashing, özdeş dosya tespitinin yanında benzer görüntü adaylarını işaretleyecek. Sınıf dengesizliği ve tutarsız etiket uyarıları, karar için görüntü ve sınıf sayılarıyla birlikte gelişmiş kalite raporunda gösterilecek. Windows kurulum paketi aynı yerel servis ve veri dizini modelini kullanacak.
+
+## Teknolojiler ve bağımlılıklar
+
+| Katman | Seçim | Gerekçe |
+| --- | --- | --- |
+| Backend | Python 3.13, FastAPI, Uvicorn, Pydantic | FastAPI HTTP ve OpenAPI katmanını kurar. Uvicorn yerel ASGI sunucusudur. Pydantic istek ve yanıt sözleşmelerini doğrular. |
+| Dosya yükleme | `python-multipart` | FastAPI'nin çoklu dosya yüklemelerinde kullandığı form ayrıştırıcısıdır. [FastAPI dosya yükleme belgeleri](https://fastapi.tiangolo.com/tutorial/request-files/) |
+| Depolama | `sqlite3`, `pathlib` | Python standart kütüphanesi, yerel ACID kayıtlar ve Windows yolları. İlk şema için ORM ve ayrı veritabanı servisi gerekmiyor. |
+| Görüntü işleme | `opencv-python-headless`, `numpy` | OpenCV görüntüyü çözümler ve ölçekler. NumPy, OpenCV'ye bayt tamponu ve piksel dizisi sağlar. Headless paket, tarayıcı arayüzü kullanıldığı için masaüstü GUI bileşenlerine ihtiyaç duymaz. Windows x64 tekerlek paketi ve seçilecek NumPy sürümü temiz ortamda birlikte sınanacak. [PyPI paket bilgisi](https://pypi.org/project/opencv-python-headless/) |
+| Arayüz | React, React DOM, TypeScript, Vite ve React eklentisi | Bileşen tabanlı arayüz, tipli API sınırı, yerel geliştirme sunucusu ve statik derleme. Çizim için SVG, HTTP için `fetch`, tema için CSS ve basit ekran durumu için React yeterli. |
+| Test | `pytest`, `httpx`, Vitest | Backend birim ve FastAPI entegrasyon testleri, frontend geometri ve durum testleri. Windows tarayıcı akışı önce kabul senaryosuyla doğrulanır. |
+| Sürümleme | Git, `pip` ve `npm` | Git kodu ve göçleri izler. Python için doğrudan ve dolaylı sürümler sabitlenir. Frontend `package-lock.json` ve `npm ci` ile tekrar kurulabilir. |
+
+Windows x64 Python kilitleri `backend/requirements/`, frontend kilidi `frontend/package-lock.json` altındadır. Aşama 1'de yükleme uçları bulunmadığı için `python-multipart` Aşama 2'ye ayrıldı. FastAPI'nin getirdiği `opentelemetry-api` bir dolaylı API paketidir. Uygulama telemetri sağlayıcısı veya dışa aktarıcı yapılandırmaz. İlk kapsam Docker, Redis, görev kuyruğu, UI bileşen kütüphanesi ve model çalıştırma paketi gerektirmiyor. Sonraki yerel yapay zekâ aşaması için çalışma zamanı ve model ağırlıkları ayrıca değerlendirilecek.
+
+Aşama 1 paket metadata'sında FastAPI, Pydantic, pytest, React, React DOM, Vite, Vitest, React eklentisi ve React tip paketleri MIT, Uvicorn ve HTTPX BSD-3-Clause, TypeScript ve OpenCV Apache 2.0 olarak bildiriliyor. NumPy paketi BSD-3-Clause, 0BSD, MIT ve CC0-1.0 bileşenleri bildiriyor. Dağıtım sırasında paketlerin kendi lisans ve bildirim dosyaları esas alınacak.
