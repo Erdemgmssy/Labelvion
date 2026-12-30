@@ -59,9 +59,9 @@ All ready-catalog models have verified open licenses permitting commercial use a
 | `mobilesam-vit-t` | Polygon segmentation | `sam_segment` | `ChaoningZhang/MobileSAM` | Apache-2.0 | 44.5 MB | Point / box prompts |
 | `sam21-hiera-tiny-int8` | Polygon segmentation | `sam_segment` | `facebook/sam2.1-hiera-tiny` | Apache-2.0 | 62.0 MB | Point / box prompts |
 | `mobilenetv3-small-in1k` | Image classification | `image_classifier` | `timm/mobilenetv3_small_100.lamb_in1k` | Apache-2.0 | 10.3 MB | 1,000 ImageNet-1K classes |
-| `multilingual-minilm-xnli-int8` | Text classification / Sentiment | `zero_shot_nli` | `MoritzLaurer/multilingual-MiniLMv2-L6-mnli-xnli` | MIT | 124.5 MB | User-defined classes (zero-shot), TR/EN + 100+ languages |
-| `mbert-ner-hrl-int8` | NER / Span annotation | `token_ner` | `Davlan/bert-base-multilingual-cased-ner-hrl` | AFL-3.0 | 181.4 MB | `PER`, `ORG`, `LOC`, `DATE`, multilingual |
-| `multilingual-sentiment-int8` | Sentiment analysis | `sequence_classifier` | `tabularisai/multilingual-sentiment-analysis` | Apache-2.0 | 138.8 MB | `Positive`, `Negative`, `Neutral`, 22 languages |
+| `multilingual-minilm-xnli-int8` | Text classification / Sentiment | `zero_shot_nli` | `MoritzLaurer/multilingual-MiniLMv2-L6-mnli-xnli` | MIT | 124.5 MB | User-defined classes (zero-shot); 15 XNLI languages (`tr`, `en`, `ar`, `bg`, `de`, `el`, `es`, `fr`, `hi`, `ru`, `sw`, `th`, `ur`, `vi`, `zh`) |
+| `mbert-ner-hrl-int8` | NER / Span annotation | `token_ner` | `Davlan/bert-base-multilingual-cased-ner-hrl` | AFL-3.0 | 181.4 MB | `PER`, `ORG`, `LOC`, `DATE`; 10 HRL training languages (`ar`, `de`, `en`, `es`, `fr`, `it`, `lv`, `nl`, `pt`, `zh`) + zero-shot transfer |
+| `multilingual-sentiment-int8` | Sentiment analysis | `sequence_classifier` | `tabularisai/multilingual-sentiment-analysis` | Apache-2.0 | 138.8 MB | `Positive`, `Negative`, `Neutral`; 23 card-listed languages (including `en` and `tr`) |
 
 **Excluded candidates (documented):**
 - `Babelscape/wikineural-multilingual-ner` was excluded due to its non-commercial `CC-BY-NC-SA-4.0` license.

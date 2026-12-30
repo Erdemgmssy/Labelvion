@@ -102,6 +102,9 @@ npm.cmd --prefix frontend run build
 - [PROJECT_STATUS.md](PROJECT_STATUS.md) — Current stage status, verification log, and open items.
 - [MVP_RELEASE.md](MVP_RELEASE.md) — Release verification report, benchmarks, and naming review.
 - [CONTRIBUTING.md](CONTRIBUTING.md) — Contribution guidelines and testing checklist.
+- [SECURITY.md](SECURITY.md) — Local security model and vulnerability reporting.
+- [CHANGELOG.md](CHANGELOG.md) & [docs/RELEASE_NOTES_v1.0.0.md](docs/RELEASE_NOTES_v1.0.0.md) — Release history and v1.0.0 notes.
+- [docs/MANUAL_ACCEPTANCE_TEST.tr.md](docs/MANUAL_ACCEPTANCE_TEST.tr.md) — Clean Windows 10/11 manual acceptance test checklist (Turkish).
 - [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) — Third-party runtime and dependency licenses.
 
 ## License

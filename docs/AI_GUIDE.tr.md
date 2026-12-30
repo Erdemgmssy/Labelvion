@@ -59,9 +59,9 @@ Hazır katalogdaki tüm modellerin ticari kullanıma izin veren açık lisanslar
 | `mobilesam-vit-t` | Polygon segmentasyonu | `sam_segment` | `ChaoningZhang/MobileSAM` | Apache-2.0 | 44.5 MB | Nokta / kutu işareti |
 | `sam21-hiera-tiny-int8` | Polygon segmentasyonu | `sam_segment` | `facebook/sam2.1-hiera-tiny` | Apache-2.0 | 62.0 MB | Nokta / kutu işareti |
 | `mobilenetv3-small-in1k` | Görüntü sınıflandırma | `image_classifier` | `timm/mobilenetv3_small_100.lamb_in1k` | Apache-2.0 | 10.3 MB | 1.000 ImageNet-1K sınıfı |
-| `multilingual-minilm-xnli-int8` | Metin sınıflandırma / Duygu | `zero_shot_nli` | `MoritzLaurer/multilingual-MiniLMv2-L6-mnli-xnli` | MIT | 124.5 MB | Kullanıcı sınıfları (zero-shot), TR/EN + 100+ dil |
-| `mbert-ner-hrl-int8` | NER / Metin parçası | `token_ner` | `Davlan/bert-base-multilingual-cased-ner-hrl` | AFL-3.0 | 181.4 MB | `PER`, `ORG`, `LOC`, `DATE`, çok dilli |
-| `multilingual-sentiment-int8` | Duygu analizi | `sequence_classifier` | `tabularisai/multilingual-sentiment-analysis` | Apache-2.0 | 138.8 MB | `Positive`, `Negative`, `Neutral`, 22 dil |
+| `multilingual-minilm-xnli-int8` | Metin sınıflandırma / Duygu | `zero_shot_nli` | `MoritzLaurer/multilingual-MiniLMv2-L6-mnli-xnli` | MIT | 124.5 MB | Kullanıcı sınıfları (zero-shot); 15 XNLI dili (`tr`, `en`, `ar`, `bg`, `de`, `el`, `es`, `fr`, `hi`, `ru`, `sw`, `th`, `ur`, `vi`, `zh`) |
+| `mbert-ner-hrl-int8` | NER / Metin parçası | `token_ner` | `Davlan/bert-base-multilingual-cased-ner-hrl` | AFL-3.0 | 181.4 MB | `PER`, `ORG`, `LOC`, `DATE`; 10 HRL eğitim dili (`ar`, `de`, `en`, `es`, `fr`, `it`, `lv`, `nl`, `pt`, `zh`) + sıfır-örnekli aktarım |
+| `multilingual-sentiment-int8` | Duygu analizi | `sequence_classifier` | `tabularisai/multilingual-sentiment-analysis` | Apache-2.0 | 138.8 MB | `Positive`, `Negative`, `Neutral`; model kartındaki 23 dil (`en` ve `tr` dâhil) |
 
 **Lisans nedeniyle katalog dışı bırakılan adaylar:**
 - `Babelscape/wikineural-multilingual-ner`: Ticari kullanıma kapalı (`CC-BY-NC-SA-4.0`) olduğu için eklenmemiştir.
