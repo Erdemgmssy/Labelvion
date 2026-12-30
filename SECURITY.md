@@ -23,4 +23,4 @@ If you discover a security issue in Labelvion:
 
 ## Before Publishing
 
-Use synthetic screenshots and examples. Keep datasets, model weights, export archives, local environments and credentials out of Git. The CI workflow includes a tracked-file check alongside `.gitignore`. Hosted CI has not run yet. Review historical commit author and committer metadata before a public push. Audit documents and existing commit history may contain contact information even when the current application package does not. [Redacted Git inventory](docs/GIT_PRIVACY_INVENTORY.md)
+Use synthetic screenshots and examples. Keep datasets, model weights, export archives, local environments and credentials out of Git. The CI workflow includes a tracked-file check alongside `.gitignore`. Review commit author and committer metadata before pushing to a public repository.

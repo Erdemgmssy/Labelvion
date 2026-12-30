@@ -55,7 +55,7 @@ foreach ($file in @(
     'docs\AI_MANIFEST_SCHEMA.md',
     'docs\AI_ADAPTER_DEVELOPMENT.md',
     'docs\MANUAL_ACCEPTANCE_TEST.tr.md',
-    'docs\RELEASE_NOTES_v1.0.0.md',
+    'docs\RELEASE_NOTES_v1.0.0-beta.1.md',
     'docs\screenshots\image-editor.png',
     'docs\screenshots\model-manager.png'
 )) {

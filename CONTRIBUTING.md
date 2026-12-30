@@ -43,7 +43,7 @@ npm.cmd --prefix frontend ci
    npm.cmd --prefix frontend run build
    ```
 3. If you changed export formats, verify exported ZIP packages with independent readers outside the application dependencies.
-4. Update `PROJECT_STATUS.md` and relevant documentation (`README.md`, `docs/USAGE.tr.md`, `ARCHITECTURE.md`) when behavior or contracts change.
+4. Update relevant documentation (`README.md`, `README.tr.md`, `docs/USAGE.tr.md`, `ARCHITECTURE.md`, `CHANGELOG.md`) when behavior or contracts change.
 5. Keep commits focused and never include `.run/`, `.venv/`, `.tools/`, `frontend/dist/`, or `dist-package/`.
 
 ## Reporting Issues
