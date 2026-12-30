@@ -114,7 +114,7 @@ export function ProjectDetail({ id, text, locale, context }: { id: string; text:
   const data = datasetMessages[locale];
   const isText = isTextTask(project.data?.task_type);
   const tabs = { gallery: isText ? text.texts : text.gallery, classes: text.classes, statistics: data.statistics, split: data.split, quality: data.quality, export: data.export };
-  const props = { projectId: id, text, data };
+  const props = { projectId: id, text, data, locale, isText, template: project.data?.template };
   return (
     <>
       <a className="back-link" href="#/projects">← {text.backToProjects}</a>

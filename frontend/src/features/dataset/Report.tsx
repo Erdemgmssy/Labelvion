@@ -4,13 +4,21 @@ import type { Finding, Severity } from '../../api/dataset';
 import type { AssetSplit } from '../../api/workspace';
 import type { DatasetMessages } from '../../locales/dataset';
 import type { Locale, Messages } from '../../locales/messages';
-import { galleryRoute } from '../editor/navigation';
+import { galleryRoute, textRoute } from '../editor/navigation';
+import { displayLabelName } from '../../locales/text';
 
 export const splitKeys = ['train', 'val', 'test', 'unassigned'] as const;
 export const severityKeys = ['error', 'warning', 'info'] as const;
 const severityText = { error: 'errors', warning: 'warnings', info: 'information' } as const;
 
-export interface DatasetProps { projectId: string; text: Messages; data: DatasetMessages }
+export interface DatasetProps {
+  projectId: string;
+  text: Messages;
+  data: DatasetMessages;
+  locale?: Locale;
+  isText?: boolean;
+  template?: string | null;
+}
 
 export function number(value: number, locale?: Locale): string {
   return new Intl.NumberFormat(locale).format(value);
@@ -54,11 +62,12 @@ export function PagedRows<T>({ rows, text, data, children }: { rows: T[]; text: 
   </>;
 }
 
-export function ImageLink({ projectId, assetId, name }: { projectId: string; assetId: string; name: string }) {
-  return <a className="dataset-image-link" href={galleryRoute(projectId, { status: '', split: '', page: 1 }, assetId)}>{name}</a>;
+export function ImageLink({ projectId, assetId, name, isText }: { projectId: string; assetId: string; name: string; isText?: boolean }) {
+  const href = isText ? textRoute(projectId, { status: '', split: '', page: 1 }, assetId) : galleryRoute(projectId, { status: '', split: '', page: 1 }, assetId);
+  return <a className="dataset-image-link" href={href}>{name}</a>;
 }
 
-export function Findings({ findings, projectId, text, data }: DatasetProps & { findings: Finding[] }) {
+export function Findings({ findings, projectId, text, data, locale = 'tr', isText, template }: DatasetProps & { findings: Finding[] }) {
   const [severity, setSeverity] = useState<'all' | Severity>('all');
   const sorted = severity === 'all' ? severityKeys.flatMap((key) => findings.filter((item) => item.severity === key))
     : findings.filter((item) => item.severity === severity);
@@ -73,10 +82,10 @@ export function Findings({ findings, projectId, text, data }: DatasetProps & { f
         <span className={`editor-badge dataset-severity-${item.severity}`}>{data[severityText[item.severity]]}</span>
         <div><strong>{issueText(data, item.code)}{item.count > 1 ? ` (${number(item.count)})` : ''}</strong>
           {(item.asset_id && item.name) && <span className="dataset-finding-links">
-            <ImageLink projectId={projectId} assetId={item.asset_id} name={item.name} />
-            {item.related_asset_id && item.related_name && <> · <ImageLink projectId={projectId} assetId={item.related_asset_id} name={item.related_name} /></>}
+            <ImageLink projectId={projectId} assetId={item.asset_id} name={item.name} isText={isText} />
+            {item.related_asset_id && item.related_name && <> · <ImageLink projectId={projectId} assetId={item.related_asset_id} name={item.related_name} isText={isText} /></>}
           </span>}
-          {item.label_name && <span className="muted">{data.className}: {item.label_name}{item.detail ? ` (${item.detail})` : ''}</span>}
+          {item.label_name && <span className="muted">{data.className}: {displayLabelName(item.label_name, locale, template)}{item.detail ? ` (${item.detail})` : ''}</span>}
           {!item.label_name && item.detail && <span className="muted">{item.detail}</span>}</div>
         {item.blocks_export && <span className="dataset-blocker">{data.blockers}</span>}
       </li>)}</ul>}

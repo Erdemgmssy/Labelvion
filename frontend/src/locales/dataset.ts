@@ -2,9 +2,9 @@ import type { Locale } from './messages';
 
 const en = {
   statistics: 'Statistics', split: 'Dataset Split', quality: 'Quality Control', export: 'Export',
-  totalImages: 'Total images', labeled: 'Labeled', pending: 'Pending', negative: 'Negative examples',
-  totalBoxes: 'Bounding boxes', classifiedImages: 'Classified images', classes: 'Classes', completion: 'Annotation completion',
-  classDistribution: 'Class distribution', className: 'Class', objectCount: 'Objects', imageCount: 'Images',
+  totalImages: 'Total images', totalTexts: 'Total texts', labeled: 'Labeled', pending: 'Pending', negative: 'Negative examples',
+  totalBoxes: 'Bounding boxes', totalSpans: 'Text spans', classifiedImages: 'Classified images', classifiedTexts: 'Classified texts', classes: 'Classes', completion: 'Annotation completion',
+  classDistribution: 'Class distribution', className: 'Class', objectCount: 'Objects', spanCount: 'Spans', imageCount: 'Images', textCount: 'Texts',
   progress: 'Annotation progress', splitDistribution: 'Dataset distribution', noClasses: 'Add a class to see its distribution here.',
   trainRatio: 'Training (%)', valRatio: 'Validation (%)', testRatio: 'Test (%)', seed: 'Random seed',
   settingsHint: 'Only labeled images and negative examples are assigned. The same data, ratios and seed yield the same split.',
@@ -55,9 +55,9 @@ const en = {
 
 const tr: typeof en = {
   statistics: 'İstatistikler', split: 'Veri Kümesi Bölme', quality: 'Kalite Kontrolü', export: 'Dışa Aktarma',
-  totalImages: 'Toplam görüntü', labeled: 'Etiketlendi', pending: 'Bekliyor', negative: 'Negatif örnek',
-  totalBoxes: 'Sınırlayıcı kutu', classifiedImages: 'Sınıflandırılan görüntü', classes: 'Sınıf', completion: 'Etiketleme tamamlanma oranı',
-  classDistribution: 'Sınıf dağılımı', className: 'Sınıf', objectCount: 'Nesne', imageCount: 'Görüntü',
+  totalImages: 'Toplam görüntü', totalTexts: 'Toplam metin', labeled: 'Etiketlendi', pending: 'Bekliyor', negative: 'Negatif örnek',
+  totalBoxes: 'Sınırlayıcı kutu', totalSpans: 'Metin aralığı', classifiedImages: 'Sınıflandırılan görüntü', classifiedTexts: 'Sınıflandırılan metin', classes: 'Sınıf', completion: 'Etiketleme tamamlanma oranı',
+  classDistribution: 'Sınıf dağılımı', className: 'Sınıf', objectCount: 'Nesne', spanCount: 'Aralık', imageCount: 'Görüntü', textCount: 'Metin',
   progress: 'Etiketleme ilerlemesi', splitDistribution: 'Küme dağılımı', noClasses: 'Dağılımı görmek için projeye sınıf ekle.',
   trainRatio: 'Eğitim (%)', valRatio: 'Doğrulama (%)', testRatio: 'Test (%)', seed: 'Rastgelelik tohumu (seed)',
   settingsHint: 'Yalnızca etiketlenmiş görüntüler ve negatif örnekler atanır. Aynı veri, oranlar ve tohum aynı bölmeyi üretir.',

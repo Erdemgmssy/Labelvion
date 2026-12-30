@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { isServiceReady } from '../api/health';
 import { ProjectDetail, ProjectList } from '../features/Projects';
 import { Editor } from '../features/editor/Editor';
+import { TextEditor } from '../features/text/TextEditor';
 import { parseProjectRoute } from '../features/editor/navigation';
 import { localeStorageKey, messages, resolveLocale } from '../locales/messages';
 import type { Locale } from '../locales/messages';
@@ -38,7 +39,7 @@ export function App() {
   const guard = useRef<(() => boolean) | null>(null);
   const navigationGuard = useCallback((check: (() => boolean) | null) => { guard.current = check; }, []);
   const text = messages[locale];
-  const { projectId, assetId, context } = parseProjectRoute(route);
+  const { projectId, assetId, textId, context } = parseProjectRoute(route);
 
   useEffect(() => {
     const navigate = () => {
@@ -118,11 +119,13 @@ export function App() {
           </div>
         </div>
       </header>
-      <main className={assetId ? 'workspace editor-workspace' : 'workspace'}>
+      <main className={(assetId || textId) ? 'workspace editor-workspace' : 'workspace'}>
         {projectId && assetId ? <Editor key={`${projectId}/${assetId}`} projectId={projectId} assetId={assetId}
           context={context} text={text} locale={locale} navigationGuard={navigationGuard} />
-          : projectId ? <ProjectDetail key={projectId} id={projectId} context={context} text={text} locale={locale} />
-            : <ProjectList text={text} locale={locale} />}
+          : projectId && textId ? <TextEditor key={`${projectId}/${textId}`} projectId={projectId} textId={textId}
+            context={context} text={text} locale={locale} navigationGuard={navigationGuard} />
+            : projectId ? <ProjectDetail key={projectId} id={projectId} context={context} text={text} locale={locale} />
+              : <ProjectList text={text} locale={locale} />}
       </main>
     </div>
   );

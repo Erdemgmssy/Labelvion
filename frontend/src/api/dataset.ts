@@ -5,11 +5,14 @@ export type SplitCounts = Record<AssignedSplit, number>;
 
 export interface DatasetStatistics {
   task_type?: TaskType;
+  template?: string | null;
   total_images: number;
+  total_items?: number;
   labeled: number;
   pending: number;
   negative: number;
   total_boxes: number;
+  total_spans?: number;
   total_classifications?: number;
   class_count: number;
   completion: number;

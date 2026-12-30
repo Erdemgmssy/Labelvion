@@ -1,22 +1,22 @@
 import { ApiError, errorCode } from '../../api/workspace';
-import type { AnnotationContent, AnnotationSet } from '../../api/workspace';
+import type { AnnotationContent } from '../../api/workspace';
 
 export type SavePhase = 'unchanged' | 'waiting' | 'saving' | 'saved' | 'failed' | 'conflict';
 export interface SaveState { phase: SavePhase; revision: number; dirty: boolean; error?: string }
 
-interface QueueOptions {
+interface QueueOptions<T extends object = AnnotationContent> {
   revision: number;
   debounce?: number;
-  save: (payload: AnnotationSet, signal: AbortSignal) => Promise<{ revision: number }>;
+  save: (payload: T & { base_revision: number }, signal: AbortSignal) => Promise<{ revision: number }>;
   onState: (state: SaveState) => void;
-  onDraft: (content: AnnotationContent, generation: number, revision: number) => void;
+  onDraft: (content: T, generation: number, revision: number) => void;
   onAcknowledge: (generation: number) => void;
 }
 
-export function createSaveQueue(options: QueueOptions) {
+export function createSaveQueue<T extends object = AnnotationContent>(options: QueueOptions<T>) {
   let revision = options.revision;
   let generation = 0;
-  let current: AnnotationContent | undefined;
+  let current: T | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let active: AbortController | undefined;
   let phase: SavePhase = 'unchanged';
@@ -66,7 +66,7 @@ export function createSaveQueue(options: QueueOptions) {
   }
 
   return {
-    edit(content: AnnotationContent) {
+    edit(content: T) {
       current = content;
       generation += 1;
       options.onDraft(content, generation, revision);
@@ -74,7 +74,7 @@ export function createSaveQueue(options: QueueOptions) {
       else if (phase === 'conflict') publish('conflict', 'revision_conflict');
       else if (phase !== 'failed') schedule();
     },
-    recover(content: AnnotationContent, base: number) {
+    recover(content: T, base: number) {
       const diverged = base !== revision;
       revision = base;
       current = content;

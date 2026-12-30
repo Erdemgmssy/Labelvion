@@ -1,25 +1,34 @@
 import type { DatasetQuality, DatasetStatistics } from '../../api/dataset';
-import { projectPath } from '../../api/workspace';
+import { isTextTask, projectPath } from '../../api/workspace';
 import { RequestError } from '../../app/RequestError';
 import { useQuery } from '../../app/useQuery';
+import { displayLabelName } from '../../locales/text';
 import { Distribution, Findings, ImageLink, Metrics, PagedRows, SplitDistribution, number } from './Report';
 import type { DatasetProps } from './Report';
 
-export function Statistics({ projectId, text, data }: DatasetProps) {
+export function Statistics({ projectId, text, data, locale = 'tr', template }: DatasetProps) {
   const query = useQuery<DatasetStatistics>(`${projectPath(projectId)}/statistics`);
   if (query.error) return <RequestError code={query.error} text={text} retry={query.refresh} />;
   if (!query.data) return <p role="status">{text.loading}</p>;
   const stats = query.data;
-  const isClassification = stats.task_type === 'image_classification';
+  const textProject = isTextTask(stats.task_type);
+  const isClassification = stats.task_type === 'image_classification' || stats.task_type === 'text_classification';
+  const isSpan = stats.task_type === 'span_annotation';
+  const effectiveTemplate = stats.template ?? template;
   const largest = stats.classes.reduce((max, item) => Math.max(max, isClassification ? item.images : item.objects), 1);
   return <div className="dataset-layout">
     <Metrics items={[
-      [data.totalImages, number(stats.total_images)], [data.labeled, number(stats.labeled)],
-      [data.pending, number(stats.pending)], [data.negative, number(stats.negative)],
-      isClassification
-        ? [data.classifiedImages, number(stats.total_classifications ?? stats.labeled)]
-        : [data.totalBoxes, number(stats.total_boxes)],
-      [data.classes, number(stats.class_count)], [data.completion, `${number(stats.completion)}%`],
+      [textProject ? data.totalTexts : data.totalImages, number(stats.total_items ?? stats.total_images)],
+      [data.labeled, number(stats.labeled)],
+      [data.pending, number(stats.pending)],
+      [data.negative, number(stats.negative)],
+      isSpan
+        ? [data.totalSpans, number(stats.total_spans ?? 0)]
+        : isClassification
+          ? [textProject ? data.classifiedTexts : data.classifiedImages, number(stats.total_classifications ?? stats.labeled)]
+          : [data.totalBoxes, number(stats.total_boxes)],
+      [data.classes, number(stats.class_count)],
+      [data.completion, `${number(stats.completion)}%`],
     ]} />
     <div className="dataset-two-column">
       <section className="panel dataset-panel"><h2>{data.progress}</h2><Distribution label={data.progress} items={[
@@ -33,10 +42,10 @@ export function Statistics({ projectId, text, data }: DatasetProps) {
       {stats.classes.length === 0 ? <p className="muted">{data.noClasses}</p> :
         <div className="dataset-table-wrap"><table className="dataset-table"><thead><tr>
           <th scope="col">{data.className}</th>
-          {!isClassification && <th scope="col">{data.objectCount}</th>}
-          <th scope="col">{data.imageCount}</th>
+          {!isClassification && <th scope="col">{isSpan ? data.spanCount : data.objectCount}</th>}
+          <th scope="col">{textProject ? data.textCount : data.imageCount}</th>
         </tr></thead><tbody>{stats.classes.map((item) => <tr key={item.id}>
-          <th scope="row">{item.name}</th>
+          <th scope="row">{displayLabelName(item.name, locale, effectiveTemplate)}</th>
           {!isClassification && <td><div className="distribution-cell">
             <span>{number(item.objects)}</span><span className="distribution-mini" aria-hidden="true"><span style={{ width: `${100 * item.objects / largest}%` }} /></span>
           </div></td>}
@@ -48,7 +57,7 @@ export function Statistics({ projectId, text, data }: DatasetProps) {
   </div>;
 }
 
-export function Quality({ projectId, text, data }: DatasetProps) {
+export function Quality({ projectId, text, data, locale = 'tr', isText, template }: DatasetProps) {
   const query = useQuery<DatasetQuality>(`${projectPath(projectId)}/quality`);
   if (query.error) return <RequestError code={query.error} text={text} retry={query.refresh} />;
   if (!query.data) return <p role="status">{text.loading}</p>;
@@ -75,8 +84,8 @@ export function Quality({ projectId, text, data }: DatasetProps) {
           <th scope="col">{data.image}</th><th scope="col">{data.relatedImage}</th>
           <th scope="col">{data.similarityScore}</th><th scope="col">{data.leakageRisk}</th>
         </tr></thead><tbody>{rows.map((pair) => <tr key={`${pair.asset_id}:${pair.related_asset_id}`}>
-          <td><ImageLink projectId={projectId} assetId={pair.asset_id} name={pair.name} /> <span className="muted">({text[pair.split]})</span></td>
-          <td><ImageLink projectId={projectId} assetId={pair.related_asset_id} name={pair.related_name} /> <span className="muted">({text[pair.related_split]})</span></td>
+          <td><ImageLink projectId={projectId} assetId={pair.asset_id} name={pair.name} isText={isText} /> <span className="muted">({text[pair.split]})</span></td>
+          <td><ImageLink projectId={projectId} assetId={pair.related_asset_id} name={pair.related_name} isText={isText} /> <span className="muted">({text[pair.related_split]})</span></td>
           <td>{pair.similarity.toFixed(1)}%</td>
           <td><span className={`editor-badge ${pair.cross_split ? 'dataset-severity-error' : 'dataset-severity-info'}`}>
             {pair.cross_split ? data.crossSplitBadge : data.sameSplitBadge}
@@ -84,6 +93,6 @@ export function Quality({ projectId, text, data }: DatasetProps) {
         </tr>)}</tbody></table></div>}
       </PagedRows>
     </section>}
-    <Findings findings={result.findings} projectId={projectId} text={text} data={data} />
+    <Findings findings={result.findings} projectId={projectId} text={text} data={data} locale={locale} isText={isText} template={template} />
   </div>;
 }
