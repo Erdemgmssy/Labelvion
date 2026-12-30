@@ -193,13 +193,56 @@ def update_suggestion(
             new_label_id = mapped_label_id
         new_payload_json = row["payload_json"]
         if payload is not None:
-            if row["task_type"] == "polygon_segmentation" and "points" in payload:
-                pts = payload["points"]
-                if not isinstance(pts, list) or len(pts) < 3 or polygon_area(pts) <= 0:
+            if not isinstance(payload, dict):
+                raise ApiError(422, "invalid_annotation_set")
+            sanitized = dict(payload)
+            if row["task_type"] == "polygon_segmentation" and "points" in sanitized:
+                asset = get_asset_row(connection, project_id, row["target_id"])
+                pts = sanitized["points"]
+                if (
+                    not isinstance(pts, list)
+                    or not (3 <= len(pts) <= 500)
+                    or any(
+                        not isinstance(pt, (list, tuple))
+                        or len(pt) != 2
+                        or not all(isinstance(v, (int, float)) and v == v and abs(v) != float("inf") for v in pt)
+                        or pt[0] < 0 or pt[1] < 0 or pt[0] > asset["width"] or pt[1] > asset["height"]
+                        for pt in pts
+                    )
+                    or polygon_area(pts) <= 0
+                ):
                     raise ApiError(422, "invalid_annotation_set")
                 min_x, min_y, w, h = polygon_bounds(pts)
-                payload = {"x": min_x, "y": min_y, "width": w, "height": h, "points": pts}
-            new_payload_json = json.dumps(payload, allow_nan=False)
+                sanitized = {"x": min_x, "y": min_y, "width": w, "height": h, "points": [[float(p[0]), float(p[1])] for p in pts]}
+            elif row["task_type"] == "object_detection":
+                asset = get_asset_row(connection, project_id, row["target_id"])
+                try:
+                    x = float(sanitized["x"])
+                    y = float(sanitized["y"])
+                    w = float(sanitized["width"])
+                    h = float(sanitized["height"])
+                except (KeyError, TypeError, ValueError) as error:
+                    raise ApiError(422, "invalid_annotation_set") from error
+                if (
+                    any(v != v or abs(v) == float("inf") for v in (x, y, w, h))
+                    or x < 0 or y < 0 or w <= 0 or h <= 0
+                    or x + w > asset["width"] or y + h > asset["height"]
+                ):
+                    raise ApiError(422, "box_out_of_bounds")
+                sanitized = {"x": x, "y": y, "width": w, "height": h}
+            elif row["task_type"] == "span_annotation":
+                item = get_text_row(connection, project_id, row["target_id"])
+                start = sanitized.get("start")
+                end = sanitized.get("end")
+                if not isinstance(start, int) or not isinstance(end, int) or isinstance(start, bool) or isinstance(end, bool):
+                    raise ApiError(422, "invalid_annotation_set")
+                if start < 0 or end <= start or end > item["char_count"]:
+                    raise ApiError(422, "span_out_of_bounds")
+                sanitized = {"start": start, "end": end, "text": item["content"][start:end]}
+            encoded = json.dumps(sanitized, allow_nan=False)
+            if len(encoded) > 65_536:
+                raise ApiError(413, "annotation_body_limit")
+            new_payload_json = encoded
         connection.execute(
             "UPDATE ai_suggestions SET mapped_label_id = ?, payload_json = ? WHERE id = ?",
             (new_label_id, new_payload_json, suggestion_id),

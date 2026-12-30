@@ -11,5 +11,10 @@ __pycache__/
 .env
 .env.*
 /frontend/node_modules/
+/node_modules/
 /frontend/dist/
 /dist-package/
+/models/
+*.onnx
+*.onnx_data
+*.part

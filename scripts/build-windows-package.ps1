@@ -30,8 +30,8 @@ foreach ($folder in @('backend\openlabel', 'backend\requirements', 'frontend\dis
     Copy-Item -LiteralPath $src -Destination $dst -Recurse -Force
 }
 
-Get-ChildItem -LiteralPath $stage -Recurse -Directory -Filter '__pycache__' | Remove-Item -Recurse -Force
-Get-ChildItem -LiteralPath $stage -Recurse -File -Include '*.pyc','*.pyo' | Remove-Item -Force
+Get-ChildItem -LiteralPath $stage -Recurse -Directory | Where-Object { $_.Name -eq '__pycache__' } | Remove-Item -Recurse -Force
+Get-ChildItem -LiteralPath $stage -Recurse -File | Where-Object { $_.Extension -in '.pyc', '.pyo' } | Remove-Item -Force
 
 foreach ($file in @(
     'backend\pyproject.toml',
@@ -42,7 +42,15 @@ foreach ($file in @(
     'THIRD_PARTY_NOTICES.md',
     'README.md',
     'CONTRIBUTING.md',
-    'docs\USAGE.tr.md'
+    'SECURITY.md',
+    'CHANGELOG.md',
+    'docs\USAGE.tr.md',
+    'docs\AI_GUIDE.md',
+    'docs\AI_GUIDE.tr.md',
+    'docs\AI_MANIFEST_SCHEMA.md',
+    'docs\AI_ADAPTER_DEVELOPMENT.md',
+    'docs\MANUAL_ACCEPTANCE_TEST.tr.md',
+    'docs\RELEASE_NOTES_v1.0.0.md'
 )) {
     $srcFile = Join-Path $root $file
     if (Test-Path -LiteralPath $srcFile -PathType Leaf) {

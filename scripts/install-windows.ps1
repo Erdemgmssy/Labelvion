@@ -63,7 +63,12 @@ if ($resolvedSource.ToLowerInvariant() -ne $resolvedInstall.ToLowerInvariant()) 
         'LICENSE',
         'THIRD_PARTY_NOTICES.md',
         'README.md',
-        'docs\USAGE.tr.md'
+        'SECURITY.md',
+        'CHANGELOG.md',
+        'docs\USAGE.tr.md',
+        'docs\AI_GUIDE.md',
+        'docs\AI_GUIDE.tr.md',
+        'docs\MANUAL_ACCEPTANCE_TEST.tr.md'
     )) {
         $srcFile = Join-Path $resolvedSource $file
         if (Test-Path -LiteralPath $srcFile -PathType Leaf) {

@@ -553,27 +553,49 @@ class SamSegmentationAdapter(ModelAdapter):
 
         sx = in_w / float(img_w)
         sy = in_h / float(img_h)
-        pts = prompt.get("points") or [[img_w * 0.5, img_h * 0.5]]
-        lbls = prompt.get("point_labels") or [1] * len(pts)
-        scaled_pts = [[float(p[0]) * sx, float(p[1]) * sy] for p in pts]
+        has_box = bool(prompt.get("box"))
+        has_points = bool(prompt.get("points"))
+        if has_points:
+            pts = prompt["points"]
+            lbls = prompt.get("point_labels") or [1] * len(pts)
+            scaled_pts = [[float(p[0]) * sx, float(p[1]) * sy] for p in pts]
+            pts_arr = np.array([[scaled_pts]], dtype=np.float32)
+            lbls_arr = np.array([[lbls]], dtype=np.int64)
+        elif has_box:
+            pts_arr = np.zeros((1, 1, 0, 2), dtype=np.float32)
+            lbls_arr = np.zeros((1, 1, 0), dtype=np.int64)
+        else:
+            pts_arr = np.array([[[[img_w * 0.5 * sx, img_h * 0.5 * sy]]]], dtype=np.float32)
+            lbls_arr = np.array([[[1]]], dtype=np.int64)
+
         dec_feed: dict[str, Any] = {}
         for meta in decoder.get_inputs():
             name = meta.name
             if name in enc_map:
                 dec_feed[name] = enc_map[name]
             elif "point" in name and "label" not in name:
-                dec_feed[name] = np.array([[scaled_pts]], dtype=np.float32)
+                dec_feed[name] = pts_arr
             elif "label" in name:
-                dec_feed[name] = np.array([[lbls]], dtype=np.int64)
+                dec_feed[name] = lbls_arr
             elif "box" in name:
-                if prompt.get("box"):
+                if has_box:
                     b = [float(v) for v in prompt["box"]]
                     dec_feed[name] = np.array([[[b[0] * sx, b[1] * sy, b[2] * sx, b[3] * sy]]], dtype=np.float32)
                 else:
                     dec_feed[name] = np.zeros((1, 0, 4), dtype=np.float32)
         dec_outs = decoder.run(None, dec_feed)
-        masks = np.asarray(dec_outs[0])
-        ious = np.asarray(dec_outs[1]).reshape(-1) if len(dec_outs) > 1 else np.array([0.8], dtype=np.float32)
+        dec_out_names = [o.name for o in decoder.get_outputs()]
+        dec_map = dict(zip(dec_out_names, dec_outs))
+
+        masks_raw = dec_map.get("pred_masks")
+        if masks_raw is None:
+            masks_raw = next((v for k, v in dec_map.items() if "mask" in k.lower()), dec_outs[0])
+        ious_raw = dec_map.get("iou_scores")
+        if ious_raw is None:
+            ious_raw = next((v for k, v in dec_map.items() if "iou" in k.lower()), None)
+
+        masks = np.asarray(masks_raw)
+        ious = np.asarray(ious_raw).reshape(-1) if ious_raw is not None else np.array([0.8], dtype=np.float32)
         best_idx = int(np.argmax(ious))
         while masks.ndim > 3:
             masks = masks[0]

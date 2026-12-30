@@ -60,11 +60,14 @@ class AiJobManager:
     ) -> AiJob:
         job = AiJob(id=uuid4().hex, kind=kind, model_id=model_id, project_id=project_id, total=total)
         with self._lock:
-            # Retain recent 50 jobs in memory
+            # Retain recent 50 jobs in memory by evicting the oldest finished job
             if len(self._jobs) >= 50:
-                oldest = next(iter(self._jobs))
-                if self._jobs[oldest].status in {"completed", "failed", "cancelled"}:
-                    del self._jobs[oldest]
+                finished_key = next(
+                    (k for k, v in self._jobs.items() if v.status in {"completed", "failed", "cancelled"}),
+                    None,
+                )
+                if finished_key is not None:
+                    del self._jobs[finished_key]
             self._jobs[job.id] = job
 
         def runner() -> None:

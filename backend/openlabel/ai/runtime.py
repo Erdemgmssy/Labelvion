@@ -171,7 +171,9 @@ class ModelSessionCache:
             options.intra_op_num_threads = max(1, min(4, cpu_count // 2 or 1))
             options.inter_op_num_threads = 1
             options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_BASIC
-            options.enable_mem_pattern = True
+            options.enable_mem_pattern = "DmlExecutionProvider" not in providers
+            if "DmlExecutionProvider" in providers:
+                options.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
 
             sessions: dict[str, Any] = {}
             actual_provider = "CPUExecutionProvider"

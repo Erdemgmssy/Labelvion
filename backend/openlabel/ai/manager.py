@@ -7,8 +7,9 @@ from pathlib import Path
 import shutil
 import threading
 from typing import Any
+from urllib.error import URLError
 from urllib.parse import urlparse
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from pydantic import ValidationError
 
@@ -37,7 +38,34 @@ from openlabel.storage.database import connect, write_transaction
 
 logger = logging.getLogger("uvicorn.error")
 DOWNLOAD_CHUNK_BYTES = 256 * 1024
-ALLOWED_DOWNLOAD_HOSTS = frozenset({"huggingface.co", "cdn-lfs.huggingface.co", "cdn-lfs-us-1.huggingface.co", "127.0.0.1", "localhost"})
+MAX_DOWNLOAD_REDIRECTS = 5
+ALLOWED_DOWNLOAD_HOSTS = frozenset({"huggingface.co", "127.0.0.1", "localhost"})
+ALLOWED_DOWNLOAD_SUFFIXES = (".huggingface.co", ".hf.co")
+
+
+def _is_allowed_download_url(url: str) -> bool:
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme == "https" and (
+        host in ALLOWED_DOWNLOAD_HOSTS or any(host.endswith(suffix) for suffix in ALLOWED_DOWNLOAD_SUFFIXES)
+    ):
+        return True
+    if parsed.scheme == "http" and host in {"127.0.0.1", "localhost"}:
+        return True
+    return False
+
+
+class _SafeRedirectHandler(HTTPRedirectHandler):
+    def __init__(self) -> None:
+        self._redirects = 0
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        self._redirects += 1
+        if self._redirects > MAX_DOWNLOAD_REDIRECTS:
+            raise ApiError(400, "disallowed_model_url")
+        if not _is_allowed_download_url(newurl):
+            raise ApiError(400, "disallowed_model_url")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
 def default_models_directory(data_directory: Path) -> Path:
@@ -228,13 +256,8 @@ class ModelManager:
         return onnx_paths, tokenizer_path, config_data
 
     def _validate_download_url(self, url: str) -> None:
-        parsed = urlparse(url)
-        host = (parsed.hostname or "").lower()
-        if parsed.scheme == "https" and host in ALLOWED_DOWNLOAD_HOSTS:
-            return
-        if parsed.scheme == "http" and host in {"127.0.0.1", "localhost"}:
-            return
-        raise ApiError(400, "disallowed_model_url")
+        if not _is_allowed_download_url(url):
+            raise ApiError(400, "disallowed_model_url")
 
     def download_catalog_model(
         self,
@@ -272,18 +295,31 @@ class ModelManager:
                 part = dest.with_name(dest.name + ".part")
                 hasher = sha256()
                 req = Request(spec.url, headers={"User-Agent": "OpenLabel/1.0 (local-model-manager)"})
-                with urlopen(req, timeout=60) as response, part.open("wb") as out:
-                    while True:
-                        if cancel_event and cancel_event.is_set():
-                            raise RuntimeError("download_cancelled")
-                        chunk = response.read(DOWNLOAD_CHUNK_BYTES)
-                        if not chunk:
-                            break
-                        out.write(chunk)
-                        hasher.update(chunk)
-                        downloaded_bytes += len(chunk)
-                        if on_progress:
-                            on_progress(downloaded_bytes, total_bytes)
+                opener = build_opener(_SafeRedirectHandler())
+                max_file_bytes = spec.size_bytes + 1024 * 1024 if spec.size_bytes > 0 else MAX_CUSTOM_ONNX_BYTES
+                file_bytes = 0
+                try:
+                    with opener.open(req, timeout=60) as response, part.open("wb") as out:
+                        if not _is_allowed_download_url(response.geturl()):
+                            raise ApiError(400, "disallowed_model_url")
+                        while True:
+                            if cancel_event and cancel_event.is_set():
+                                raise RuntimeError("download_cancelled")
+                            chunk = response.read(DOWNLOAD_CHUNK_BYTES)
+                            if not chunk:
+                                break
+                            file_bytes += len(chunk)
+                            if file_bytes > max_file_bytes:
+                                raise ApiError(413, "model_download_size_exceeded")
+                            out.write(chunk)
+                            hasher.update(chunk)
+                            downloaded_bytes += len(chunk)
+                            if on_progress:
+                                on_progress(downloaded_bytes, total_bytes)
+                except ApiError:
+                    raise
+                except (URLError, TimeoutError, OSError) as error:
+                    raise ApiError(503, "model_download_network_error") from error
                 actual_digest = hasher.hexdigest()
                 if spec.sha256 and actual_digest != spec.sha256.lower():
                     raise ApiError(422, "model_checksum_mismatch")
