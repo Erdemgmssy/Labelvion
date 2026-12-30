@@ -1,6 +1,12 @@
 const en = {
   edit: 'Label image', editor: 'Annotation editor', canvas: 'Image annotation canvas',
   select: 'Select', draw: 'Draw box', hand: 'Pan', zoomIn: 'Zoom in', zoomOut: 'Zoom out', fit: 'Fit to view', actual: 'Actual size',
+  toolHelp: {
+    select: 'Select, move or resize a box (V)', draw: 'Drag from one corner of an object to the other (B)',
+    hand: 'Drag the image without moving its boxes (Space)', zoomIn: 'Magnify around the center of the view',
+    zoomOut: 'Reduce magnification around the center of the view', fit: 'Fit the whole image in the view (F)',
+    actual: 'Show one image pixel per CSS pixel', undo: 'Undo the last completed edit (Ctrl+Z)', redo: 'Redo the last undone edit (Ctrl+Y)',
+  },
   undo: 'Undo', redo: 'Redo', show: 'Show boxes', hide: 'Hide boxes', deleteBox: 'Delete selected box',
   manualSave: 'Save', saved: 'Saved', unchanged: 'No changes', waiting: 'Waiting to save', saving: 'Saving…', failed: 'Save failed', conflict: 'Revision conflict',
   leaveDraft: 'There are unsaved changes. Leave this image and keep the local draft?',
@@ -27,6 +33,12 @@ const en = {
 const tr: typeof en = {
   edit: 'Görüntüyü etiketle', editor: 'Etiketleme editörü', canvas: 'Görüntü etiketleme alanı',
   select: 'Seçim', draw: 'Kutu çiz', hand: 'El aracı', zoomIn: 'Yakınlaştır', zoomOut: 'Uzaklaştır', fit: 'Ekrana sığdır', actual: 'Gerçek boyut',
+  toolHelp: {
+    select: 'Kutuyu seç, taşı veya boyutlandır (V)', draw: 'Nesnenin bir köşesinden karşı köşesine sürükle (B)',
+    hand: 'Kutuları taşımadan görüntüyü sürükle (Space)', zoomIn: 'Görüntüyü çalışma alanının merkezinden büyüt',
+    zoomOut: 'Görüntüyü çalışma alanının merkezinden küçült', fit: 'Görüntünün tamamını çalışma alanına sığdır (F)',
+    actual: 'Bir görüntü pikselini bir CSS pikseliyle göster', undo: 'Son tamamlanan düzenlemeyi geri al (Ctrl+Z)', redo: 'Geri alınan son düzenlemeyi yinele (Ctrl+Y)',
+  },
   undo: 'Geri al', redo: 'Yinele', show: 'Kutuları göster', hide: 'Kutuları gizle', deleteBox: 'Seçili kutuyu sil',
   manualSave: 'Kaydet', saved: 'Kaydedildi', unchanged: 'Değişiklik yok', waiting: 'Kaydedilmeyi bekliyor', saving: 'Kaydediliyor…', failed: 'Kayıt başarısız', conflict: 'Revizyon çakışması',
   leaveDraft: 'Kaydedilmemiş değişiklikler var. Yerel taslağı koruyup bu görüntüden ayrılmak istiyor musun?',

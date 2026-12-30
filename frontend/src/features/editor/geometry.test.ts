@@ -48,4 +48,27 @@ describe('canonical image coordinates', () => {
     expect(resizeBox(box, { x: 90, y: 90 }, 'nw', bounds)).toEqual({ x: 20, y: 19, width: 1, height: 1 });
     expect(resizeBox(box, { x: 90, y: 90 }, 'se', bounds)).toEqual({ x: 8.25, y: 9.5, width: 41.75, height: 30.5 });
   });
+
+  it.each([
+    { image: { width: 840, height: 420 }, viewport: { width: 963, height: 552 }, dpr: 1 },
+    { image: { width: 480, height: 720 }, viewport: { width: 622, height: 481 }, dpr: 1.5 },
+    { image: { width: 520, height: 520 }, viewport: { width: 371, height: 415 }, dpr: 2 },
+  ])('preserves a known circular object bound after fitting, zooming, panning and screen scaling (DPR $dpr)', ({ image, viewport, dpr }) => {
+    const radius = Math.round(Math.min(image.width, image.height) * .15);
+    const center = { x: Math.round(image.width * .49), y: Math.round(image.height * .51) };
+    const expected = { x: center.x - radius, y: center.y - radius, width: 2 * radius + 1, height: 2 * radius + 1 };
+    const fit = fitted(viewport, image);
+    const enlarged = pan(zoomAt(fit, toViewport(center, fit), fit.scale * 1.44), { x: 35, y: -18 });
+    for (const view of [fit, enlarged]) {
+      const fromRaster = (x: number, y: number) => toImage({ x: x / dpr, y: y / dpr }, view);
+      const start = fromRaster((view.x + expected.x * view.scale) * dpr, (view.y + expected.y * view.scale) * dpr);
+      const end = fromRaster((view.x + (expected.x + expected.width) * view.scale) * dpr,
+        (view.y + (expected.y + expected.height) * view.scale) * dpr);
+      const recovered = drawBox(start, end, image);
+      expect(recovered.x).toBeCloseTo(expected.x, 10);
+      expect(recovered.y).toBeCloseTo(expected.y, 10);
+      expect(recovered.width).toBeCloseTo(expected.width, 10);
+      expect(recovered.height).toBeCloseTo(expected.height, 10);
+    }
+  });
 });

@@ -91,7 +91,7 @@ export async function read<T>(url: string, signal?: AbortSignal): Promise<T> {
 }
 
 export async function write<T>(
-  url: string, method: 'POST' | 'PATCH' | 'PUT' | 'DELETE', data?: string | AnnotationSet, signal?: AbortSignal,
+  url: string, method: 'POST' | 'PATCH' | 'PUT' | 'DELETE', data?: string | object, signal?: AbortSignal,
 ): Promise<T> {
   const headers = new Headers({ [clientHeader]: 'web' });
   if (data !== undefined) headers.set('Content-Type', 'application/json');
@@ -100,6 +100,28 @@ export async function write<T>(
   });
   if (!response.ok) throw responseError(await response.json().catch(() => null), response.status);
   return response.status === 204 ? undefined as T : response.json() as Promise<T>;
+}
+
+export async function requestArchive(projectId: string, format: 'yolo' | 'coco', token: string, signal: AbortSignal): Promise<Blob> {
+  const response = await fetch(`${projectPath(projectId)}/exports`, {
+    method: 'POST', signal, headers: { [clientHeader]: 'web', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ format, token }),
+  });
+  if (!response.ok) throw responseError(await response.json().catch(() => null), response.status);
+  return response.blob();
+}
+
+export async function downloadExport(projectId: string, format: 'yolo' | 'coco', token: string, signal: AbortSignal): Promise<void> {
+  const archive = await requestArchive(projectId, format, token, signal);
+  if (signal.aborted) return;
+  const url = URL.createObjectURL(archive);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `openlabel-${format}.zip`;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 export function assetQuery(projectId: string, page: number, status: string, split: string): string {

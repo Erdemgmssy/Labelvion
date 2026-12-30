@@ -238,17 +238,17 @@ function EditorSession({ projectId, assetId, context, text, locale, navigationGu
     {editWarning && <p className="error" role="alert">{editWarning}</p>}
     <div className="editor-grid">
       <aside className="editor-toolbar" aria-label={editor.tools}>
-        <ToolButton title={editor.select} icon="↖" pressed={tool === 'select'} onClick={() => setTool('select')} />
-        <ToolButton title={editor.draw} icon="□" pressed={tool === 'draw'} onClick={() => setTool('draw')} />
-        <ToolButton title={editor.hand} icon="✥" pressed={tool === 'hand' || space} onClick={() => setTool('hand')} />
+        <ToolButton title={editor.select} description={editor.toolHelp.select} icon="↖" pressed={tool === 'select'} onClick={() => setTool('select')} />
+        <ToolButton title={editor.draw} description={editor.toolHelp.draw} icon="□" pressed={tool === 'draw'} onClick={() => setTool('draw')} />
+        <ToolButton title={editor.hand} description={editor.toolHelp.hand} icon="✥" pressed={tool === 'hand' || space} onClick={() => setTool('hand')} />
         <hr />
-        <ToolButton title={editor.zoomIn} icon="+" onClick={() => view('in')} />
-        <ToolButton title={editor.zoomOut} icon="−" onClick={() => view('out')} />
-        <ToolButton title={editor.fit} icon="⤢" onClick={() => view('fit')} />
-        <button className="editor-tool actual-size" type="button" aria-label={editor.actual} title={editor.actual} onClick={() => view('actual')}>1:1</button>
+        <ToolButton title={editor.zoomIn} description={editor.toolHelp.zoomIn} icon="+" onClick={() => view('in')} />
+        <ToolButton title={editor.zoomOut} description={editor.toolHelp.zoomOut} icon="−" onClick={() => view('out')} />
+        <ToolButton title={editor.fit} description={editor.toolHelp.fit} icon="⤢" onClick={() => view('fit')} />
+        <button className="editor-tool actual-size" type="button" aria-label={editor.actual} aria-description={editor.toolHelp.actual} title={editor.toolHelp.actual} onClick={() => view('actual')}>1:1</button>
         <hr />
-        <ToolButton title={editor.undo} icon="↶" disabled={!history.past.length} onClick={() => applyHistory(undo(historyRef.current))} />
-        <ToolButton title={editor.redo} icon="↷" disabled={!history.future.length} onClick={() => applyHistory(redo(historyRef.current))} />
+        <ToolButton title={editor.undo} description={editor.toolHelp.undo} icon="↶" disabled={!history.past.length} onClick={() => applyHistory(undo(historyRef.current))} />
+        <ToolButton title={editor.redo} description={editor.toolHelp.redo} icon="↷" disabled={!history.future.length} onClick={() => applyHistory(redo(historyRef.current))} />
       </aside>
       <section className="editor-image-panel" aria-label={initial.original_name}>
         <div className="canvas-top"><strong title={initial.original_name}>{initial.original_name}</strong><span>{initial.width} × {initial.height}</span>
@@ -350,8 +350,10 @@ function EditorSession({ projectId, assetId, context, text, locale, navigationGu
   </div>;
 }
 
-function ToolButton({ title, icon, pressed, disabled, onClick }: { title: string; icon: string; pressed?: boolean; disabled?: boolean; onClick: () => void }) {
-  return <button className="editor-tool" type="button" title={title} aria-label={title} aria-pressed={pressed} disabled={disabled} onClick={onClick}>
+function ToolButton({ title, description, icon, pressed, disabled, onClick }: {
+  title: string; description: string; icon: string; pressed?: boolean; disabled?: boolean; onClick: () => void;
+}) {
+  return <button className="editor-tool" type="button" title={description} aria-label={title} aria-description={description} aria-pressed={pressed} disabled={disabled} onClick={onClick}>
     <span aria-hidden="true">{icon}</span>
   </button>;
 }

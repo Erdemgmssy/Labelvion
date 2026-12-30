@@ -23,7 +23,7 @@ function ImageState({ src, name, unavailable, lazy }: { src: string; name: strin
     : <img src={src} alt={name} loading={lazy ? 'lazy' : 'eager'} onError={() => setFailed(true)} />;
 }
 
-export function Gallery({ projectId, text, editor, context }: { projectId: string; text: Messages; editor: EditorMessages; context: GalleryContext }) {
+export function Gallery({ projectId, text, editor, context, splitRevision }: { projectId: string; text: Messages; editor: EditorMessages; context: GalleryContext; splitRevision: number }) {
   const [page, setPage] = useState(context.page);
   const [status, setStatus] = useState(context.status);
   const [split, setSplit] = useState(context.split);
@@ -38,6 +38,8 @@ export function Gallery({ projectId, text, editor, context }: { projectId: strin
   const pageCount = Math.max(1, Math.ceil((images.data?.total ?? 0) / (images.data?.page_size ?? 24)));
 
   useEffect(() => () => upload.current?.abort(), []);
+
+  useEffect(() => { if (splitRevision) images.refresh(); }, [splitRevision]);
 
   useEffect(() => {
     if (images.data && page > pageCount) setPage(pageCount);

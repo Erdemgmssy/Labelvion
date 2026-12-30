@@ -84,6 +84,13 @@ const english = {
     annotation_id_in_use: 'A box identifier is already used by another image.',
     annotation_body_limit: 'The annotation set exceeds the allowed size.',
     revision_conflict: 'A newer version was saved for this image.',
+    invalid_split_ratios: 'Use positive training and validation ratios, up to two decimal places, totaling 100%.',
+    split_too_small: 'There are too few completed images to give each requested split at least one image.',
+    split_preview_required: 'Preview the split before applying it.',
+    split_preview_changed: 'The candidate images or their revisions changed. Generate a new preview.',
+    export_preview_changed: 'The dataset or its files changed. Refresh the export preview.',
+    export_blocked: 'Quality checks are blocking this export.',
+    export_failed: 'The ZIP archive could not be created.',
   },
 };
 
@@ -173,6 +180,13 @@ const turkish: typeof english = {
     annotation_id_in_use: 'Bir kutu kimliği başka bir görüntüde kullanılıyor.',
     annotation_body_limit: 'Etiket kümesi izin verilen boyutu aşıyor.',
     revision_conflict: 'Bu görüntünün daha yeni bir sürümü kaydedildi.',
+    invalid_split_ratios: 'Eğitim ve doğrulama oranları pozitif olmalı. En çok iki ondalık basamak kullan ve toplamı %100 yap.',
+    split_too_small: 'İstenen her kümeye en az bir görüntü atamak için yeterli tamamlanmış görüntü yok.',
+    split_preview_required: 'Uygulamadan önce bölmeyi ön izle.',
+    split_preview_changed: 'Aday görüntüler veya revizyonları değişti. Yeni bir ön izleme oluştur.',
+    export_preview_changed: 'Veri seti veya dosyaları değişti. Dışa aktarma ön izlemesini yenile.',
+    export_blocked: 'Kalite kontrolleri bu dışa aktarımı engelliyor.',
+    export_failed: 'ZIP arşivi oluşturulamadı.',
   },
 };
 

@@ -50,9 +50,9 @@ button:enabled:hover { background: #f0f4f0; }
 .language select, .topbar-tools button { min-height: 2.15rem; background: #213c34; border-color: #64877b; color: #f5fff9; }
 .topbar-tools button:enabled:hover { background: #345347; }
 .service { color: #dcebe3; }
-.service span { flex: 0 0 .5rem; width: .5rem; height: .5rem; border-radius: 50%; background: #d9bb65; }
-.service.ready span { background: #a8e0bf; }
-.service.unavailable span { background: #f9a1a7; }
+.service-indicator { flex: 0 0 .5rem; width: .5rem; height: .5rem; border-radius: 50%; background: #d9bb65; }
+.service.ready .service-indicator { background: #a8e0bf; }
+.service.unavailable .service-indicator { background: #f9a1a7; }
 
 .workspace { padding-block: 2.4rem 4rem; }
 .page-heading { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: 1.6rem; }
@@ -74,7 +74,7 @@ button:enabled:hover { background: #f0f4f0; }
 .empty h2, .dropzone h2, .gallery-toolbar h2, .upload-results h2, .dialog h2 { font-size: 1.1rem; }
 .empty p { margin-top: .4rem; color: var(--muted); }
 .empty.plain { border: 0; background: transparent; }
-.project-nav { display: flex; gap: 1rem; border-bottom: 1px solid var(--line); margin-bottom: 1.25rem; }
+.project-nav { display: flex; flex-wrap: wrap; gap: .25rem .75rem; border-bottom: 1px solid var(--line); margin-bottom: 1.25rem; }
 .project-nav button { border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: transparent; color: var(--muted); }
 .project-nav button[aria-pressed='true'] { border-bottom-color: var(--accent); color: var(--accent); }
 
@@ -94,9 +94,9 @@ progress { width: 100%; accent-color: var(--accent); }
 .filters label { color: var(--muted); font-size: .87rem; }
 .asset-card { display: flex; flex-direction: column; overflow: hidden; padding: 0; text-align: left; min-width: 0; }
 .asset-thumb, .large-preview { display: grid; place-items: center; width: 100%; background: #e6ede8; }
-.asset-thumb { aspect-ratio: 4 / 3; }
-.asset-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
-.asset-info { display: grid; gap: .2rem; width: 100%; padding: .65rem .85rem; }
+.asset-thumb { position: relative; aspect-ratio: 4 / 3; overflow: hidden; }
+.asset-thumb img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: contain; }
+.asset-info { display: grid; align-content: start; gap: .2rem; width: 100%; min-height: 4.5rem; padding: .65rem .85rem; }
 .asset-info strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .93rem; }
 .asset-info > span, .missing-preview, .pagination, .preview-details { color: var(--muted); font-size: .87rem; }
 .pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .75rem; margin-top: 1rem; }
@@ -125,8 +125,15 @@ progress { width: 100%; accent-color: var(--accent); }
 
 @media (max-width: 650px) {
   .topbar-inner, .workspace { width: calc(100% - 1.5rem); }
-  .topbar-inner { flex-wrap: wrap; padding-block: .55rem; gap: .6rem; }
-  .topbar-tools { flex-wrap: wrap; }
+  .topbar-inner { min-height: 3.25rem; padding-block: .35rem; gap: .5rem; }
+  .topbar-tools { gap: .45rem; flex-wrap: wrap; justify-content: end; }
+  .topbar .brand { font-size: 1rem; }
+  .topbar .brand-mark { width: 1.65rem; height: 1.65rem; }
+  .topbar .service-copy, .topbar .language > span {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  }
+  .project-nav { gap: .15rem .35rem; }
+  .project-nav button { font-size: .84rem; padding-inline: .45rem; }
   .workspace { padding-top: 1.5rem; }
   .dropzone, .gallery-toolbar, .page-heading { flex-wrap: wrap; }
   .dropzone .primary { margin-left: auto; }

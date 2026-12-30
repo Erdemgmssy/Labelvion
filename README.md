@@ -2,7 +2,7 @@
 
 OpenLabel, makine öğrenmesi geliştiricilerinin veri setlerini kendi bilgisayarlarında oluşturması, etiketlemesi, kontrol etmesi ve dışa aktarması için planlanan ücretsiz, açık kaynaklı bir platformdur. İlk hedef, Windows'ta tek kullanıcının yerel görüntülerden bir nesne tespiti veri seti hazırlamasıdır.
 
-Windows altyapısı, proje ve sınıf yönetimi, JPEG/PNG içe aktarma, galeri ve kutu etiketleme hazır. Türkçe ve İngilizce arayüzde bir proje oluşturabilir, görüntüleri kutularla etiketleyebilir ve eğitim, doğrulama veya test kümesine elle atayabilirsin. Otomatik küme bölme, kalite grafikleri ve dışa aktarma Aşama 4’e planlandı. OpenLabel [MIT lisanslıdır](LICENSE).
+Windows altyapısı, proje ve sınıf yönetimi, JPEG/PNG içe aktarma, kutu etiketleme, istatistikler, küme bölme, kalite kontrolü ve YOLO/COCO dışa aktarma hazır. Türkçe ve İngilizce arayüzde eğitim, doğrulama ve isteğe bağlı test kümelerini elle veya oran ve seed ile oluşturabilirsin. OpenLabel [MIT lisanslıdır](LICENSE).
 
 ## İlk sürümde kullanıcı akışı
 
@@ -48,6 +48,12 @@ Derlenmiş frontend'i FastAPI üzerinden sunmak için `.\scripts\start.ps1 -Prod
 Galeride **Görüntüyü etiketle** ile editörü aç. Sınıf seçip `B` ile kutu çiz, `V` ile kutuları seç ve düzenle. `F` görüntüyü ekrana sığdırır. Space tuşu basılıyken veya el aracıyla görüntüyü kaydırabilirsin. Kısayolların tam listesi editördeki `?` düğmesinde. **Tamamla**, en az bir kutusu olan görüntüyü etiketlendi olarak işaretler. **Negatif örnek** kutuları kaldırmadan önce onay ister.
 
 Otomatik kayıt düzenlemeden sonra yaklaşık 700 ms bekler. `Ctrl+S` ile hemen kaydetmeyi deneyebilirsin. **Kaydedildi** bildirimi sunucu onayından sonra görünür. Çakışmada kayıt durur ve iki sürümü inceleyebilirsin. Kaydedilmemiş taslaklar aynı tarayıcı profili ve adresin IndexedDB alanında tutulur. Geliştirme ve üretim portlarının taslakları ayrıdır. Tarayıcı site verilerini temizlemek yerel taslakları silebilir.
+
+### Veri setini bölme ve ZIP indirme
+
+**Veri Kümesi Bölme** sekmesi %80 eğitim, %20 doğrulama ve %0 test ile açılır. Oranları ve seed’i seçip **Bölmeyi ön izle** ile hangi atamaların değişeceğini kontrol et. Onay verildiğinde yalnız listelenen atamalar değişir. **İstatistikler** kayıtlı sayıları, **Kalite Kontrolü** ise dosya ve etiket yapısındaki bulguları gösterir. Kutunun nesneyi gerçekten çevreleyip çevrelemediğini görsel olarak incele.
+
+**Dışa Aktarma** sekmesinde YOLO Detection veya COCO Detection seç. Bekleyen veya atanmamış görüntüler ve dışlanma nedenleri ön izlemede görünür. Eğitim ve doğrulama kümelerinde tamamlanmış birer görüntü, eğitim kümesinde en az bir geçerli nesne kutusu gerekir. Engelleyici bulgular çözüldüğünde ZIP’i indirebilirsin. YOLO paketi `data.yaml` içerir. COCO paketi, eğitim, doğrulama ve varsa test için `annotations/instances_<küme>.json` dosyalarını içerir.
 
 ### Yeni bir çalışma alanı kurma
 

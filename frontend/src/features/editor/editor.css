@@ -73,7 +73,7 @@
 .badge-negative { background: #e9e4f2; color: #50376a; }
 .asset-open { display: block; width: 100%; padding: 0; text-align: left; border: 0; border-radius: 0; }
 .asset-edit, .editor-action-link { display: flex; align-items: center; gap: .4rem; color: var(--accent); font-weight: 650; text-decoration: none; }
-.asset-edit { align-self: stretch; justify-content: space-between; border-top: 1px solid var(--line); padding: .55rem .85rem; font-size: .84rem; }
+.asset-edit { align-self: stretch; margin-top: auto; justify-content: space-between; border-top: 1px solid var(--line); padding: .55rem .85rem; font-size: .84rem; }
 .asset-edit:hover, .editor-action-link:hover { text-decoration: underline; }
 .editor-action-link { background: var(--accent); color: white; border-radius: .5rem; padding: .52rem .75rem; }
 .upload-result-heading { display: flex; align-items: center; justify-content: space-between; gap: .65rem; }

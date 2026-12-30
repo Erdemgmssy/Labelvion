@@ -74,7 +74,8 @@ export function App() {
         <div className="topbar-inner">
           <a href="#/projects" className="brand"><span className="brand-mark" aria-hidden="true">◫</span>OpenLabel</a>
           <div className="topbar-tools">
-            <p role="status" className={`service ${status}`}><span aria-hidden="true" />{text[status]}</p>
+            <p role="status" className={`service ${status}`} title={text[status]}><span className="service-indicator" aria-hidden="true" />
+              <span className="service-copy">{text[status]}</span></p>
             {status === 'unavailable' && <button type="button" onClick={retry}>{text.retry}</button>}
             <label className="language"><span>{text.language}</span>
               <select value={locale} onChange={(event) => setLocale(event.target.value === 'tr' ? 'tr' : 'en')}>

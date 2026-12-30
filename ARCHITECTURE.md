@@ -1,6 +1,6 @@
 # OpenLabel teknik mimarisi
 
-Bu belge onaylanan MVP tasarımını açıklar. İlk üç aşama SQLite şemasını, sağlık ucunu, proje ve sınıf yönetimini, medya içe alımını, iki dilli galeriyi ve kutu etiketleme editörünü kapsar. Otomatik küme bölme, kalite ve dışa aktarma Aşama 4’te planlanmıştır.
+Bu belge onaylanan MVP tasarımını açıklar. İlk dört aşama SQLite şemasını, proje ve sınıf yönetimini, medya içe alımını, iki dilli galeriyi, kutu editörünü, otomatik küme bölmeyi, kalite kontrollerini ve dışa aktarmayı kapsar.
 
 ## Çalışma modeli
 
@@ -76,9 +76,11 @@ API uçları servisleri çağırır. Servisler saf iş kurallarını kullanır v
 | `GET /api/v1/projects/{projectId}/assets/{assetId}/media` | Yönetilen görüntü veya küçük önizleme. |
 | `GET /api/v1/projects/{projectId}/assets/{assetId}/navigation` | Durum ve küme filtreleriyle, galeri sırasındaki konum ve en çok dokuz öğelik küçük önizleme penceresi. |
 | `PUT /api/v1/projects/{projectId}/assets/{assetId}/annotation-set` | `annotations`, `status`, `split`, `base_revision` ile atomik tam küme kaydı. Başarılı yanıtta yeni revizyonlu görüntü detayı. |
-| `POST /api/v1/projects/{projectId}/splits` | Aşama 4 · Oran ve seed ile küme ön izlemesi ve ayrı onayla atama. |
-| `GET /api/v1/projects/{projectId}/quality` | Aşama 4 · Durum sayıları, sınıf dağılımı, eksik medya ve dışa aktarma uyarıları. |
-| `POST /api/v1/projects/{projectId}/exports` | Aşama 4 · Format seçimi, ön kontrol ve ZIP yanıtı. |
+| `POST /api/v1/projects/{projectId}/splits` | `action=preview` ile değişiklik planı, `action=apply` ve aynı ön izleme belirteci ile atomik atama. |
+| `GET /api/v1/projects/{projectId}/statistics` | SQLite anlık görünümünden durum, sınıf, nesne, ilerleme ve küme sayıları. |
+| `GET /api/v1/projects/{projectId}/quality` | Dosya ve etiket bulguları, önem düzeyi, ilgili görüntü ve dışa aktarmayı engelleme bilgisi. |
+| `GET /api/v1/projects/{projectId}/exports/preview` | Aktarılacak görüntü, kutu ve sınıf sayıları, dışlanma nedenleri, bulgular ve ön izleme belirteci. |
+| `POST /api/v1/projects/{projectId}/exports` | `format` ve `token` ile ön izlemeyi yeniden doğrular ve ZIP akışı üretir. |
 
 FastAPI OpenAPI şemasını yayınlar. API hataları sabit İngilizce hata kodu ve ilgili alanları içerir. React bunları seçili dilde gösterir. Etiketleyici görüntü katmanı üzerinde SVG kutuları ve işaretçileri kullanır. `Pointer Events` ve ters koordinat dönüşümü çizimi doğal piksel düzlemine taşır. Sınıf seçimi, gezinme ve kaydetme klavyeden yapılabilir. CSS değişkenleri ileride koyu tema eklenmesini kolaylaştırır.
 
@@ -86,15 +88,15 @@ Etiket PUT gövdesi JSON ayrıştırılmadan önce 512 KiB ile, kutu dizisi en f
 
 Editör görüntü dosyası yüklendiğinde doğal boyutların kayıtla eşleşmesini bekler. SVG ekran matrisinin tersi boş kenarları ve tarayıcı ölçeklemesini hesaba katar. Pan ve zoom sadece kamera dönüşümünü değiştirir. %100 görünüm, bir doğal görüntü pikselinin bir CSS pikseline karşılık gelmesidir. Galeri ve editör en yeni içe alımdan geriye aynı sırayı izler. Editörde filtreye artık uymayan görüntü geçici olarak konumunda kalır. Önceki ve sonraki komşular güncel filtreye göre seçilir. Tam çözünürlükte yalnız açık görüntü istenir.
 
-Aşama 4'te küme bölmesi, tamamlanmış adayları kalıcı görüntü kimliğine göre sıralar ve sürümlenmiş seed tabanlı karıştırmayla oranlara göre dağıtır. Oranlar toplamı %100 olmalı ve eğitim ile doğrulama oranları sıfırdan büyük olmalı. Test oranı sıfır olabilir. Yuvarlama ve eşitlik kuralları sabit tutulur. Var olan atamalara uygulanacak değişiklikler ön izlemede gösterilir. Onay sırasında aday veya revizyon değişmişse yeniden ön izleme istenir. Bölme ve revizyon güncellemeleri tek işlemde uygulanır. Sınıf dağılımı ve ilerleme grafikleri API'nin kayıtlı sayılarından beslenir ve değerler metin olarak da okunabilir.
+Küme bölmesi, tamamlanmış adayları sürümlü seed ve kalıcı kimlikten hesaplanan sıralama anahtarıyla dağıtır. Varsayılan 80/20/0 ve seed 42’dir. Oranlar en çok iki ondalık basamakla %100 olmalı ve eğitim ile doğrulama pozitif olmalı. Kotalar en büyük kalan yöntemiyle ayrılır. Pozitif oran verilen her kümeye yeterli aday olduğunda en az bir kayıt verilir. Adaylar yetersizse istek reddedilir. Belirteç kimlik, durum, küme ve revizyonları bağlar. Onay sırasında değişiklik varsa `409` ile yeniden ön izleme istenir. Yalnız kümesi değişen görüntülerin revizyonları aynı işlemde artırılır. Bekleyen görüntülerin elle atamaları korunur. Etiket ve sınıf grafikleri API'nin kayıtlı sayılarından beslenir ve değerler metin olarak da okunabilir.
 
 ## Medya, gizlilik ve hata kurtarma
 
 - Sunucu loopback üzerinde çalışır. `Host`, yazma isteklerinde aynı kaynağı belirten `Origin` ve `X-OpenLabel-Client: web` doğrulanır. Yerel veri klasörüne erişim işletim sistemi kullanıcısının izinlerine tabidir. Proje, sınıf ve medya sorguları proje kimliğiyle sınırlandırılır. API istek hatalarında `{code}` ve çoklu yüklemede dosya başına `{name, asset_id, error}` kullanılır.
 - Kullanıcı dosya adı görüntüleme için saklanır. Disk yolları uygulamanın ürettiği kimliklerden oluşur. Uzantı, dosya imzası, biçime özel boyut başlığı ve çözümleme sonucu doğrulanır. İlk ayarlanabilir sınırlar dosya başına 20 MiB, görüntü başına 40 megapiksel, istek başına 20 dosya ve 100 MiB toplam gövdedir. Gövde sınırı multipart ayrıştırması öncesindeki okuma sırasında uygulanır. Çözümleme ve küçük önizleme üretimi sınırlı eşzamanlılıkla yürütülür. [OWASP dosya yükleme rehberi](https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html)
 - OpenCV, baytlardan görüntü çözümler. JPEG EXIF yönü bir kez uygulanır ve piksel sonucu EXIF olmadan yeniden kodlanır. PNG saydamlığı korunur. Etiketleyici ve dışa aktarıcı aynı yönetilen görüntüyü kullanır. Kaynak dosyalar kullanıcının seçtiği konumda kalır. Yön ve saydamlık testleri bu davranışı doğrular. [OpenCV görüntü kodlayıcı belgeleri](https://docs.opencv.org/4.x/d4/da8/group__imgcodecs.html)
-- Dosya boyutu ve imza/biçim başlığı denetiminin ardından kaynak baytların SHA-256 özeti proje içinde özdeş dosya tespitinde kullanılır. Her görüntü aynı disk üzerindeki geçici alanda hazırlanır, yönetilen konumuna taşınır ve metadata işlemi tamamlanır. Başarısız kayıt veya eşzamanlı tekrar durumunda yalnız o denemenin oluşturduğu dosyalar temizlenir. Başlangıçta eksik, geçici veya kayıtsız medya logda sayılır ve belirsiz dosyalar saklanır. Eksik medya ucu `media_missing` döndürür. Buna dayalı kalite ve dışa aktarma ön kontrolü Aşama 4’e aittir.
-- Galeri sayfalanır ve önizlemeler ihtiyaç halinde yüklenir. Arşiv geçici diskte oluşturulur ve tamamlandıktan sonra dosya yanıtıyla iletilir. Başarısız veya kesilen işlemlerin geçici çıktılarını temizlemek için istek sonu ve başlangıç kontrolleri kullanılır.
+- Dosya boyutu ve imza/biçim başlığı denetiminin ardından kaynak baytların SHA-256 özeti proje içinde özdeş dosya tespitinde kullanılır. Her görüntü aynı disk üzerindeki geçici alanda hazırlanır, yönetilen konumuna taşınır ve metadata işlemi tamamlanır. Başarısız kayıt veya eşzamanlı tekrar durumunda yalnız o denemenin oluşturduğu dosyalar temizlenir. Başlangıçta eksik, geçici veya kayıtsız medya logda sayılır ve belirsiz dosyalar saklanır. Kalite raporu eksik dosyaları ve tutarsız etiketleri gösterir. Aktarılacak görüntülerdeki hatalar ZIP’i engeller.
+- Galeri sayfalanır ve önizlemeler ihtiyaç halinde, en-boy oranı korunarak gösterilir. ZIP, okuma işlemi kapandıktan sonra yerel diskte silinebilir geçici dosyada oluşturulur. Dosya akışı tamamlandığında, üretim hatasında veya yanıt kesildiğinde geçici dosya kapatılır.
 
 ## Dışa aktarma sözleşmesi
 
@@ -102,6 +104,7 @@ Aşama 4'te küme bölmesi, tamamlanmış adayları kalıcı görüntü kimliği
 - YOLO Detection, `images/{train,val}`, `labels/{train,val}` ve `data.yaml` üretir. Test kümesi varsa `images/test`, `labels/test` ve YAML `test` alanı da oluşturulur. Her satır sıfır tabanlı sınıf indeksi ve normalize edilmiş merkez `x`, merkez `y`, genişlik ve yükseklik içerir. Negatif örnek için boş `.txt` kullanılır. Sınıf sırası tanım sırasından, arşiv dosya adları ise görüntü kimliğinden türetilir. [Ultralytics YOLO Detection biçimi](https://docs.ultralytics.com/datasets/detect/)
 - COCO Detection, aynı görüntü kümelerini ve her küme için `images`, `annotations`, `categories` içeren JSON üretir. Kutu `[x, y, width, height]`, `area` kutu alanı, `iscrowd` ise `0` olur. Negatif örnek görüntü listesinde yer alır ve kutu kaydı oluşturmaz. COCO kimlikleri pozitif tam sayılardır. [COCO API](https://github.com/cocodataset/cocoapi), [CVAT COCO biçim rehberi](https://docs.cvat.ai/docs/dataset_management/formats/format-coco/)
 - Format üretimi eğitim çerçevesi gerektirmez. `json` ve `zipfile` standart kütüphaneden kullanılır. YOLO YAML çıktısı için sabit alanlar ve JSON ile kaçışlanan sınıf adları kullanılır. Sonraki görev türleri için ayrı dışa aktarma kuralları eklenecek.
+- COCO `annotations/instances_<split>.json` üretir ve `file_name` arşiv köküne göredir. Dışa aktarma belirteci okunan revizyonları, sınıf/kutu durumunu ve kalite bulgularını bağlar. Ön izlemeden sonra veri değişirse yeni plan gerekir. Geometrik ve yapısal kontroller görüntünün içerdiği nesneyi tanımaz; kutu çevreleme doğruluğu görsel incelemeye aittir.
 
 ## MVP sonrası genişletmeler
 

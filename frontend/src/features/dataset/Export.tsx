@@ -1,0 +1,70 @@
+import { useEffect, useRef, useState } from 'react';
+import type { ExportPreview } from '../../api/dataset';
+import { downloadExport, errorCode, projectPath } from '../../api/workspace';
+import { RequestError } from '../../app/RequestError';
+import { useQuery } from '../../app/useQuery';
+import { errorMessage } from '../../locales/messages';
+import { Findings, ImageLink, Metrics, PagedRows, SplitDistribution, issueText } from './Report';
+import type { DatasetProps } from './Report';
+
+export function Export({ projectId, text, data }: DatasetProps) {
+  const query = useQuery<ExportPreview>(`${projectPath(projectId)}/exports/preview`);
+  const [format, setFormat] = useState<'yolo' | 'coco'>('yolo');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [downloaded, setDownloaded] = useState(false);
+  const active = useRef<AbortController | null>(null);
+
+  useEffect(() => () => active.current?.abort(), []);
+
+  async function download() {
+    if (!query.data?.ready || busy) return;
+    const request = new AbortController();
+    active.current = request;
+    setBusy(true);
+    setDownloaded(false);
+    setError('');
+    try {
+      await downloadExport(projectId, format, query.data.token, request.signal);
+      if (!request.signal.aborted) setDownloaded(true);
+    } catch (failure) {
+      if (!request.signal.aborted) {
+        const code = errorCode(failure);
+        setError(code);
+        if (code === 'export_preview_changed' || code === 'export_blocked') query.refresh();
+      }
+    } finally {
+      if (!request.signal.aborted) setBusy(false);
+    }
+  }
+
+  if (query.error) return <RequestError code={query.error} text={text} retry={query.refresh} />;
+  if (!query.data) return <p role="status">{text.loading}</p>;
+  const result = query.data;
+  return <div className="dataset-layout">
+    <section className="panel dataset-panel export-options">
+      <div className="dataset-section-heading"><p className={result.ready ? 'success-text' : 'error-text'}>{result.ready ? data.exportReady : data.exportBlocked}</p>
+        <button type="button" disabled={busy} onClick={() => { setError(''); setDownloaded(false); query.refresh(); }}>{text.retry}</button></div>
+      <p className="muted">{data.exportHint}</p>
+      <div className="export-actions"><label className="field">{data.exportFormat}<select value={format} onChange={(event) => {
+        setFormat(event.target.value as typeof format); setDownloaded(false);
+      }} disabled={busy}><option value="yolo">YOLO Detection</option><option value="coco">COCO Detection</option></select></label>
+      <button className="primary" type="button" onClick={download} disabled={!result.ready || busy}>{busy ? data.running : data.download}</button></div>
+      {error && <p role="alert" className="error">{errorMessage(text, error)}</p>}
+      {downloaded && <p role="status" className="success-text">{data.downloaded}</p>}
+    </section>
+    <Metrics items={[[data.included, result.images], [data.totalBoxes, result.boxes], [data.classes, result.classes], [data.negative, result.negative]]} />
+    <section className="panel dataset-panel"><h2>{data.splitDistribution}</h2><SplitDistribution counts={result.splits} text={text} data={data} /></section>
+    <section className="panel dataset-panel"><h2>{data.excluded} ({result.excluded.length})</h2>
+      {result.excluded.length === 0 ? <p className="muted">{data.noExcluded}</p> : <PagedRows rows={result.excluded} text={text} data={data}>{(rows) =>
+        <div className="dataset-table-wrap"><table className="dataset-table"><thead><tr>
+          <th scope="col">{data.image}</th><th scope="col">{data.reason}</th>
+        </tr></thead><tbody>{rows.map((row) => <tr key={row.id}>
+          <th scope="row"><ImageLink projectId={projectId} assetId={row.id} name={row.name} /></th>
+          <td>{row.reasons.map((reason) => issueText(data, reason)).join(' · ')}</td>
+        </tr>)}</tbody></table></div>}
+      </PagedRows>}
+    </section>
+    <Findings findings={result.findings} projectId={projectId} text={text} data={data} />
+  </div>;
+}

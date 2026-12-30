@@ -191,8 +191,10 @@ export function Viewport({ asset, src, boxes, classes, activeLabel, selected, to
             const color = labelColor(box.label_id, label?.sort_order);
             const active = box.id === selected && !!box.id;
             return <g key={box.id || 'preview'}>
+              <rect x={box.x} y={box.y} width={box.width} height={box.height} fill="none" stroke="#101814"
+                strokeOpacity=".92" strokeWidth={active ? 5.5 : 4} vectorEffect="non-scaling-stroke" pointerEvents="none" />
               <rect className="annotation-box" data-box={box.id} x={box.x} y={box.y} width={box.width} height={box.height}
-                fill={color} fillOpacity={active ? .17 : .09} stroke={color} strokeWidth={active ? 2.5 : 1.7} vectorEffect="non-scaling-stroke" />
+                fill={color} fillOpacity={active ? .14 : .06} stroke={color} strokeWidth={active ? 2.8 : 2} vectorEffect="non-scaling-stroke" />
               <text x={box.x + 3 / view.scale} y={box.y > fontSize * 1.4 ? box.y - 4 / view.scale : box.y + fontSize * 1.2}
                 fill={color} stroke="#151d1a" strokeWidth={3 / view.scale} paintOrder="stroke" strokeLinejoin="round"
                 pointerEvents="none" fontSize={fontSize}>{label?.name ?? text.unknownClass}</text>

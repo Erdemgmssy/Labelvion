@@ -1,0 +1,55 @@
+import type { AssetSplit } from './workspace';
+
+export type AssignedSplit = Exclude<AssetSplit, 'unassigned'>;
+export type SplitCounts = Record<AssignedSplit, number>;
+
+export interface DatasetStatistics {
+  total_images: number;
+  labeled: number;
+  pending: number;
+  negative: number;
+  total_boxes: number;
+  class_count: number;
+  completion: number;
+  splits: Record<AssetSplit, number>;
+  classes: { id: string; name: string; objects: number; images: number }[];
+}
+
+export interface SplitSettings {
+  train: number;
+  val: number;
+  test: number;
+  seed: number;
+}
+
+export interface SplitPlan {
+  token: string;
+  counts: SplitCounts;
+  eligible: number;
+  excluded: number;
+  reassigned: number;
+  changes: { id: string; name: string; previous: AssetSplit; next: AssignedSplit }[];
+}
+
+export type Severity = 'error' | 'warning' | 'info';
+
+export interface Finding {
+  code: string;
+  severity: Severity;
+  blocks_export: boolean;
+  asset_id: string | null;
+  name: string | null;
+  count: number;
+}
+
+export interface DatasetQuality { ready: boolean; findings: Finding[] }
+
+export interface ExportPreview extends DatasetQuality {
+  token: string;
+  images: number;
+  boxes: number;
+  classes: number;
+  negative: number;
+  splits: SplitCounts;
+  excluded: { id: string; name: string; reasons: string[] }[];
+}
