@@ -92,4 +92,4 @@ Labelvion, Windows ile birlikte gelen **Windows PowerShell 5.1** ve **PowerShell
 
 ## 3. Yedekleme ve Geri Yükleme
 
-Kullanıcı verileri varsayılan olarak `%LOCALAPPDATA%\Labelvion\data` konumundadır (`LABELVION_DATA_DIR` ile değiştirilebilir). Yedek almadan önce `Stop-Labelvion.cmd` veya `.\scripts\stop.ps1` ile servisi durdur ve tüm veri klasörünü (`openlabel.sqlite3`, `-wal`/`-shm` dosyaları, `media/`, `thumbnails/`) birlikte kopyala. Ayrıntılı komutlar [MVP_RELEASE.md](../MVP_RELEASE.md) belgesindedir.
+Kullanıcı verileri varsayılan olarak `%LOCALAPPDATA%\Labelvion\data` konumundadır (`LABELVION_DATA_DIR` ile değiştirilebilir). Yedek almadan önce `Stop-Labelvion.cmd` veya `.\scripts\stop.ps1` ile servisi durdur ve tüm veri klasörünü (`openlabel.sqlite3`, `-wal`/`-shm` dosyaları, `media/`, `thumbnails/`) birlikte kopyala. Ayrıntılı komutlar [MVP_RELEASE.md](audits/MVP_RELEASE.md) belgesindedir.

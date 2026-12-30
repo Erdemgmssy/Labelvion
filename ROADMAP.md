@@ -1,6 +1,6 @@
 # Labelvion geliştirme yol haritası
 
-Aşama 0–8 ve Labelvion v1.0.0 yerel yayın hazırlığı tamamlandı. Eski denetim kayıtlarında proje OpenLabel adıyla geçer. Ayrı temiz Windows kabulü ve kamuya yayın onayı açık. [RELEASE_PREPARATION.md](RELEASE_PREPARATION.md)
+Aşama 0–8 ve Labelvion v1.0.0 yerel yayın hazırlığı tamamlandı. Eski denetim kayıtlarında proje OpenLabel adıyla geçer. Ayrı temiz Windows kabulü ve kamuya yayın onayı açık. [RELEASE_PREPARATION.md](docs/audits/RELEASE_PREPARATION.md)
 
 İlk sürümün hedefi, Windows'ta çalışan bir geliştiricinin yerel JPG/PNG koleksiyonunu kutularla etiketleyip denetlenebilir bir YOLO veya COCO nesne tespiti veri setine dönüştürmesidir. Aşama 1–8 (8.1–8.8 dâhil tüm ana aşamalar) tamamlandı. [PROJECT_STATUS.md](PROJECT_STATUS.md)
 
@@ -36,7 +36,7 @@ Bu tablo ilk MVP sınırını kaydeder. Polygon segmentasyonu, görüntü sını
 
 ## Tamamlanan geliştirme aşamaları (0–8)
 
-Tablo geliştirme sırasında kullanılan teslim ve kabul ölçütlerini kaydeder. Güncel yayın doğrulaması ayrı belgelenir. [Yayın hazırlığı](RELEASE_PREPARATION.md)
+Tablo geliştirme sırasında kullanılan teslim ve kabul ölçütlerini kaydeder. Güncel yayın doğrulaması ayrı belgelenir. [Yayın hazırlığı](docs/audits/RELEASE_PREPARATION.md)
 
 | Aşama | Teslimat | Tamamlanma koşulu |
 | --- | --- | --- |
@@ -45,7 +45,7 @@ Tablo geliştirme sırasında kullanılan teslim ve kabul ölçütlerini kaydede
 | 2 · Proje ve medya | Düzeltmeli SQLite çalışma zamanı, proje detay ve sınıf yönetimi, çoklu ve sürükle-bırak JPEG/PNG içe alımı, yönetilen görüntü, önizleme ve filtrelenebilir sayfalı galeri. | Bozuk, büyük, yön bilgili, saydam ve eşzamanlı tekrarlanan örneklerle içe alım sınanır. Kayıt hatası ve yeniden başlatma sonrasında medya ile SQLite kayıtları tutarlı kalır. Yazma isteklerinin güvenliği ve iki modda tarayıcı akışı doğrulanır. |
 | 3 · Kutu etiketleyici | Geometri, sınıf seçici, klavye gezinmesi, durumlar, revizyon denetimli otomatik kayıt, kayıt göstergesi, Undo/Redo ve taslak kurtarma. | Geometri birim testleri, API kayıt testleri ve Windows tarayıcı akışı sınır kutularını, bağlantı veya kayıt hatasını, sekmenin kapanmasını ve eski revizyonla `409 Conflict` senaryosunu kapsar. |
 | 4 · Kalite ve çıktı | Sınıf dağılımı ve ilerleme grafikleri, elle atama, oran ve seed ile eğitim/doğrulama/isteğe bağlı test bölmesi, iki ZIP dönüştürücü ve dışa aktarma ön izlemesi. | Sentetik veri üzerinde iki formatı karşılaştır. Aynı seed ile yeniden bölmeyi, küçük kümeleri ve küme çakışmalarını sına. Negatif, bekleyen ve eksik medya senaryolarını doğrula. Çıktıları uyumlu okuyucularla aç. |
-| 5 · MVP yayın hazırlığı | Yerel Türkçe/İngilizce uçtan uca doğrulama, erişilebilirlik, kurulum ve kullanım belgesi, yedek ve geri yükleme, performans ile ad ve lisans incelemesi. | Windows’ta yeni çalışma alanı, uygulama süreçleri ağ kısıtlıyken iki dilli akış, yedekten dönme ve 500 sentetik görüntü ölçümü. Ad bulguları yayın öncesi değerlendirilir. [MVP_RELEASE.md](MVP_RELEASE.md) |
+| 5 · MVP yayın hazırlığı | Yerel Türkçe/İngilizce uçtan uca doğrulama, erişilebilirlik, kurulum ve kullanım belgesi, yedek ve geri yükleme, performans ile ad ve lisans incelemesi. | Windows’ta yeni çalışma alanı, uygulama süreçleri ağ kısıtlıyken iki dilli akış, yedekten dönme ve 500 sentetik görüntü ölçümü. Ad bulguları yayın öncesi değerlendirilir. [MVP_RELEASE.md](docs/audits/MVP_RELEASE.md) |
 | 6.1 · Etiketli veri seti içe aktarımı | YOLO Detection ve COCO Detection ZIP seçimi, doğrulama, ön izleme ve yeni projeye aktarım. | Aşama 4 sentetik paketlerinden sınıflar, görüntüler, kutular, negatif örnekler ve kümeler doğru aktarılır. Hatalı ZIP ve etiketler kalıcı kayıt bırakmaz. |
 | 6.2 · Gelişmiş kalite kontrolü | Algısal karma ile benzer görüntü tespiti, kümeler arası veri sızıntısı, sınıf dengesizliği ve olası tutarsız etiket uyarıları. | Ölçümler benzer ve farklı görüntüleri, dengeli ve dengesiz sınıfları ve geçerli karşı örnekleri ayırt eder. |
 | 6.3 · Polygon segmentasyonu | Çokgen çizme, seçme, düzenleme, silme; zoom/pan, Undo/Redo, otomatik kayıt uyumu; YOLO/COCO Segmentation dışa aktarımı. | Çokgen geometrisi ve `yolo_seg`/`coco_seg` çıktıları birim testleri ve bağımsız okuyucularla doğrulanır. |
@@ -72,7 +72,7 @@ Testlerde sentetik örnekler önceliklidir. Harici örnek gerektiğinde kaynak, 
 
 ## v1.0.0 yayın kabulü
 
-Yerel yayın hazırlığı **CONDITIONAL READY** durumunda. Ayrı temiz Windows ortamında sistem ağı kapalı kabul ve proje sahibinin yayın kararı açık. GitHub Actions yapılandırıldı ve GitHub’da henüz çalıştırılmadı. [Yayın hazırlığı](RELEASE_PREPARATION.md)
+Yerel yayın hazırlığı **CONDITIONAL READY** durumunda. Ayrı temiz Windows ortamında sistem ağı kapalı kabul ve proje sahibinin yayın kararı açık. GitHub Actions yapılandırıldı ve GitHub’da henüz çalıştırılmadı. [Yayın hazırlığı](docs/audits/RELEASE_PREPARATION.md)
 
 ## Gelecekte değerlendirilebilecek çalışmalar
 
