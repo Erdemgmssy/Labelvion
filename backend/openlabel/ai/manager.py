@@ -1,4 +1,5 @@
 from collections.abc import Callable
+from contextlib import contextmanager
 from hashlib import sha256
 import ipaddress
 import json
@@ -6,12 +7,18 @@ import logging
 import os
 from pathlib import Path
 import shutil
+import sys
 import threading
 from typing import Any
 from urllib.error import URLError
 from urllib.parse import urlparse
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from uuid import uuid4
+
+if sys.platform == "win32":
+    import msvcrt
+else:  # pragma: no cover - non-Windows fallback
+    import fcntl
 
 from pydantic import ValidationError
 
@@ -90,6 +97,17 @@ def default_models_directory(data_directory: Path) -> Path:
     return (data_directory.resolve().parent / "models").resolve()
 
 
+def _atomic_write_json(path: Path, data: dict[str, Any]) -> None:
+    """Atomically write JSON with flush + fsync + os.replace so crashes never leave torn files."""
+    tmp_path = path.with_name(f"{path.name}.{uuid4().hex[:8]}.tmp")
+    payload = json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8")
+    with tmp_path.open("wb") as handle:
+        handle.write(payload)
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(tmp_path, path)
+
+
 class ModelManager:
     def __init__(
         self,
@@ -113,6 +131,94 @@ class ModelManager:
                 self._model_locks[model_id] = lock
             return lock
 
+    @contextmanager
+    def _acquire_model_guard(self, model_id: str):
+        """Acquire both in-process and OS-level cross-process exclusive non-blocking lock."""
+        thread_lock = self._model_lock(model_id)
+        if not thread_lock.acquire(blocking=False):
+            raise ApiError(409, "model_operation_in_progress")
+        lock_file = None
+        lock_acquired = False
+        try:
+            root = self.ensure_directory()
+            lock_path = ensure_contained(root, root / f".lock-{model_id}.lck")
+            lock_file = lock_path.open("a+b")
+            lock_file.seek(0, os.SEEK_END)
+            if lock_file.tell() == 0:
+                lock_file.write(b"\0")
+                lock_file.flush()
+            lock_file.seek(0)
+            try:
+                if sys.platform == "win32":
+                    msvcrt.locking(lock_file.fileno(), msvcrt.LK_NBLCK, 1)
+                else:  # pragma: no cover
+                    fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                lock_acquired = True
+            except OSError as error:
+                raise ApiError(409, "model_operation_in_progress") from error
+            yield
+        finally:
+            if lock_file is not None:
+                if lock_acquired:
+                    try:
+                        lock_file.seek(0)
+                        if sys.platform == "win32":
+                            msvcrt.locking(lock_file.fileno(), msvcrt.LK_UNLCK, 1)
+                        else:  # pragma: no cover
+                            fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+                    except OSError:
+                        pass
+                lock_file.close()
+            thread_lock.release()
+
+    def _journal_path(self, root: Path, model_id: str) -> Path:
+        return ensure_contained(root, root / f".swap-journal-{model_id}.json")
+
+    def _read_db_model_row(self, model_id: str) -> dict[str, Any] | None:
+        with connect(self.database_path, read_only=True, named_rows=True) as connection:
+            row = connection.execute("SELECT * FROM ai_models WHERE id = ?", (model_id,)).fetchone()
+            return dict(row) if row is not None else None
+
+    def _restore_db_model_row(self, model_id: str, previous_row: dict[str, Any] | None) -> None:
+        with write_transaction(self.database_path) as connection:
+            if previous_row is None:
+                connection.execute("DELETE FROM ai_models WHERE id = ?", (model_id,))
+            else:
+                connection.execute(
+                    """INSERT INTO ai_models
+                       (id, source, name, version, task_type, adapter, enabled, is_default,
+                        manifest_json, installed_dir, size_bytes, license, installed_at)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                       ON CONFLICT(id) DO UPDATE SET
+                         source = excluded.source,
+                         name = excluded.name,
+                         version = excluded.version,
+                         task_type = excluded.task_type,
+                         adapter = excluded.adapter,
+                         enabled = excluded.enabled,
+                         is_default = excluded.is_default,
+                         manifest_json = excluded.manifest_json,
+                         installed_dir = excluded.installed_dir,
+                         size_bytes = excluded.size_bytes,
+                         license = excluded.license,
+                         installed_at = excluded.installed_at""",
+                    (
+                        previous_row["id"],
+                        previous_row["source"],
+                        previous_row["name"],
+                        previous_row["version"],
+                        previous_row["task_type"],
+                        previous_row["adapter"],
+                        previous_row["enabled"],
+                        previous_row["is_default"],
+                        previous_row["manifest_json"],
+                        previous_row["installed_dir"],
+                        previous_row["size_bytes"],
+                        previous_row["license"],
+                        previous_row["installed_at"],
+                    ),
+                )
+
     def _swap_model_directory(
         self,
         root: Path,
@@ -120,26 +226,116 @@ class ModelManager:
         final_dir: Path,
         manifest: ModelManifest,
         source: str,
+        *,
+        fault_hook: Callable[[str], None] | None = None,
     ) -> None:
-        """Atomically swap staging into final with rollback to previous working model on failure."""
+        """Journaled, crash-recoverable directory swap with rollback to previous model + DB row."""
         self.cache.unload(manifest.id)
-        backup_dir: Path | None = None
-        if final_dir.exists():
-            backup_dir = ensure_contained(root, root / f".backup-{manifest.id}-{uuid4().hex[:12]}")
-            final_dir.replace(backup_dir)
+        had_existing = final_dir.exists()
+        previous_row = self._read_db_model_row(manifest.id)
+        backup_dir = ensure_contained(root, root / f".backup-{manifest.id}-{uuid4().hex[:12]}") if had_existing else None
+        journal_path = self._journal_path(root, manifest.id)
+        journal: dict[str, Any] = {
+            "schema_version": 1,
+            "model_id": manifest.id,
+            "source": source,
+            "phase": "prepared",
+            "final_dir": str(final_dir),
+            "staging_dir": str(staging_dir),
+            "backup_dir": str(backup_dir) if backup_dir is not None else None,
+            "had_existing": had_existing,
+            "previous_db_row": previous_row,
+        }
+        # Write-ahead durable journal BEFORE touching live final_dir
+        _atomic_write_json(journal_path, journal)
         try:
+            if backup_dir is not None:
+                final_dir.replace(backup_dir)
+                if fault_hook:
+                    fault_hook("after_backup_move")
             staging_dir.replace(final_dir)
+            if fault_hook:
+                fault_hook("after_staging_move")
             actual_size = sum((final_dir / spec.filename).stat().st_size for spec in manifest.files)
             self._upsert_installed_model(manifest, source, final_dir, actual_size)
+            if fault_hook:
+                fault_hook("after_db_upsert")
+            journal["phase"] = "committed"
+            _atomic_write_json(journal_path, journal)
         except Exception:
-            if final_dir.exists():
-                shutil.rmtree(final_dir, ignore_errors=True)
-            if backup_dir is not None and backup_dir.exists():
-                backup_dir.replace(final_dir)
+            self._recover_single_journal(root, journal_path, journal)
             raise
         else:
             if backup_dir is not None and backup_dir.exists():
                 shutil.rmtree(backup_dir, ignore_errors=True)
+            journal_path.unlink(missing_ok=True)
+
+    def _recover_single_journal(self, root: Path, journal_path: Path, journal: dict[str, Any]) -> None:
+        """Idempotently reconcile a single model swap journal. Preserves backup & journal on failure."""
+        model_id = str(journal["model_id"])
+        phase = journal.get("phase")
+        final_dir = ensure_contained(root, Path(journal["final_dir"]))
+        staging_raw = journal.get("staging_dir")
+        staging_dir = ensure_contained(root, Path(staging_raw)) if staging_raw else None
+        backup_raw = journal.get("backup_dir")
+        backup_dir = ensure_contained(root, Path(backup_raw)) if backup_raw else None
+        had_existing = bool(journal.get("had_existing"))
+        previous_row = journal.get("previous_db_row")
+
+        if phase == "committed":
+            if backup_dir is not None and backup_dir.exists():
+                shutil.rmtree(backup_dir, ignore_errors=True)
+            if staging_dir is not None and staging_dir.exists():
+                shutil.rmtree(staging_dir, ignore_errors=True)
+            journal_path.unlink(missing_ok=True)
+            return
+
+        # phase == "prepared" (or incomplete before commit): roll back filesystem AND DB cleanly.
+        self.cache.unload(model_id)
+        if had_existing:
+            if backup_dir is not None and backup_dir.exists():
+                failed_dir = None
+                if final_dir.exists():
+                    failed_dir = ensure_contained(root, root / f".failed-{model_id}-{uuid4().hex[:8]}")
+                    final_dir.replace(failed_dir)
+                backup_dir.replace(final_dir)
+                if failed_dir is not None and failed_dir.exists():
+                    shutil.rmtree(failed_dir, ignore_errors=True)
+            self._restore_db_model_row(model_id, previous_row)
+        else:
+            if final_dir.exists():
+                shutil.rmtree(final_dir)
+            self._restore_db_model_row(model_id, previous_row)
+
+        if staging_dir is not None and staging_dir.exists():
+            shutil.rmtree(staging_dir, ignore_errors=True)
+        # Only remove journal AFTER filesystem & DB reconciliation succeeded completely.
+        journal_path.unlink(missing_ok=True)
+
+    def recover_pending_swaps(self) -> list[str]:
+        """Recover any interrupted model swaps left on disk from prior crashes."""
+        root = self.ensure_directory()
+        recovered: list[str] = []
+        for journal_path in sorted(root.glob(".swap-journal-*.json")):
+            model_id = journal_path.name.removeprefix(".swap-journal-").removesuffix(".json")
+            try:
+                with self._acquire_model_guard(model_id):
+                    if not journal_path.is_file():
+                        continue
+                    try:
+                        journal = json.loads(journal_path.read_text(encoding="utf-8"))
+                    except (OSError, ValueError):
+                        logger.warning("Preserving unreadable model swap journal for %s.", model_id)
+                        continue
+                    self._recover_single_journal(root, journal_path, journal)
+                    recovered.append(model_id)
+            except ApiError as error:
+                if error.code == "model_operation_in_progress":
+                    continue
+                logger.warning("Could not recover model swap for %s; preserving backup and journal.", model_id)
+            except Exception:
+                logger.warning("Could not recover model swap for %s; preserving backup and journal.", model_id)
+        return recovered
 
     def ensure_directory(self) -> Path:
         self.models_directory.mkdir(parents=True, exist_ok=True)
@@ -321,6 +517,7 @@ class ModelManager:
         on_progress: Callable[[int, int], None] | None = None,
         catalog_override: ModelManifest | None = None,
         transport_open: Callable[[Request], Any] | None = None,
+        fault_hook: Callable[[str], None] | None = None,
     ) -> dict[str, Any]:
         if not confirmed:
             raise ApiError(400, "download_confirmation_required")
@@ -335,10 +532,7 @@ class ModelManager:
                     raise ApiError(422, "model_download_url_missing")
                 self._validate_download_url(spec.url)
 
-        model_lock = self._model_lock(manifest.id)
-        if not model_lock.acquire(blocking=False):
-            raise ApiError(409, "model_operation_in_progress")
-        try:
+        with self._acquire_model_guard(manifest.id):
             root = self.ensure_directory()
             staging_dir = ensure_contained(root, root / f".staging-{manifest.id}-{uuid4().hex[:12]}")
             final_dir = ensure_contained(root, root / manifest.id)
@@ -397,13 +591,11 @@ class ModelManager:
                 manifest_file = ensure_contained(staging_dir, staging_dir / "manifest.json")
                 manifest_file.write_text(manifest.model_dump_json(indent=2), encoding="utf-8")
 
-                self._swap_model_directory(root, staging_dir, final_dir, manifest, "catalog")
+                self._swap_model_directory(root, staging_dir, final_dir, manifest, "catalog", fault_hook=fault_hook)
                 return self.get_model(manifest.id)
             except Exception:
                 shutil.rmtree(staging_dir, ignore_errors=True)
                 raise
-        finally:
-            model_lock.release()
 
     def _upsert_installed_model(self, manifest: ModelManifest, source: str, model_dir: Path, size_bytes: int) -> None:
         with write_transaction(self.database_path) as connection:
@@ -461,10 +653,7 @@ class ModelManager:
         return self.get_model(model_id)
 
     def delete_model(self, model_id: str) -> dict[str, Any]:
-        model_lock = self._model_lock(model_id)
-        if not model_lock.acquire(blocking=False):
-            raise ApiError(409, "model_operation_in_progress")
-        try:
+        with self._acquire_model_guard(model_id):
             self.cache.unload(model_id)
             with write_transaction(self.database_path) as connection:
                 row = connection.execute("SELECT installed_dir FROM ai_models WHERE id = ?", (model_id,)).fetchone()
@@ -480,8 +669,6 @@ class ModelManager:
             except ApiError:
                 logger.warning("Skipped deleting model directory outside managed models root.")
             return {"deleted": model_id}
-        finally:
-            model_lock.release()
 
     def export_manifest(self, model_id: str) -> dict[str, Any]:
         entry = self.get_model(model_id)
@@ -574,10 +761,7 @@ class ModelManager:
         if adapter.requires_tokenizer and clean_tok_name is None:
             raise ApiError(422, "tokenizer_required")
 
-        model_lock = self._model_lock(manifest.id)
-        if not model_lock.acquire(blocking=False):
-            raise ApiError(409, "model_operation_in_progress")
-        try:
+        with self._acquire_model_guard(manifest.id):
             root = self.ensure_directory()
             staging_dir = ensure_contained(root, root / f".staging-custom-{manifest.id}-{uuid4().hex[:12]}")
             final_dir = ensure_contained(root, root / manifest.id)
@@ -643,5 +827,3 @@ class ModelManager:
             except Exception:
                 shutil.rmtree(staging_dir, ignore_errors=True)
                 raise
-        finally:
-            model_lock.release()

@@ -4,7 +4,9 @@ param(
     [string]$DataDir = $(if ($env:OPENLABEL_DATA_DIR) { $env:OPENLABEL_DATA_DIR } else { Join-Path $env:LOCALAPPDATA 'OpenLabel\data' }),
     [switch]$SkipBackup,
     [switch]$CreateShortcut,
-    [switch]$SimulateFailureAfterSwap
+    [switch]$SimulateFailureAfterSwap,
+    [string]$PauseAtPhase = '',
+    [string]$ReadyFile = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -43,7 +45,43 @@ $updateFiles = @(
     'docs\AI_GUIDE.tr.md',
     'docs\MANUAL_ACCEPTANCE_TEST.tr.md'
 )
+$allManagedPaths = @($updateFolders) + @($updateFiles)
 $statePath = Join-Path $resolvedInstall '.update-state.json'
+
+function Test-PauseHook {
+    param([string]$PhaseName)
+    if ($PauseAtPhase -and ($PauseAtPhase -eq $PhaseName)) {
+        if ($ReadyFile) {
+            $rfParent = Split-Path $ReadyFile -Parent
+            if ($rfParent) { New-Item -ItemType Directory -Path $rfParent -Force | Out-Null }
+            [IO.File]::WriteAllText($ReadyFile, $PhaseName, [Text.UTF8Encoding]::new($false))
+        }
+        Start-Sleep -Seconds 60
+    }
+}
+
+function Write-UpdateJournalAtomic {
+    param(
+        [string]$Path,
+        [hashtable]$State
+    )
+    $tmpPath = "$Path.$([guid]::NewGuid().ToString('N').Substring(0, 8)).tmp"
+    $json = $State | ConvertTo-Json -Depth 5
+    $bytes = [Text.UTF8Encoding]::new($false).GetBytes($json)
+    $fs = $null
+    try {
+        $fs = New-Object System.IO.FileStream($tmpPath, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
+        $fs.Write($bytes, 0, $bytes.Length)
+        $fs.Flush($true)
+    } finally {
+        if ($null -ne $fs) { $fs.Dispose() }
+    }
+    if (Test-Path -LiteralPath $Path -PathType Leaf) {
+        [System.IO.File]::Replace($tmpPath, $Path, $null)
+    } else {
+        Move-Item -LiteralPath $tmpPath -Destination $Path -Force
+    }
+}
 
 function Move-ItemRelative {
     param(
@@ -63,15 +101,38 @@ function Move-ItemRelative {
     }
 }
 
-function Restore-FromRollback {
+function Get-PresentManagedPaths {
+    param([string]$RootDir)
+    $present = New-Object System.Collections.Generic.List[string]
+    foreach ($rel in $allManagedPaths) {
+        if (Test-Path -LiteralPath (Join-Path $RootDir $rel)) {
+            $present.Add($rel) | Out-Null
+        }
+    }
+    return @($present)
+}
+
+function Restore-FromBackupReconciled {
     param(
         [string]$TargetRoot,
         [string]$BackupRoot,
-        [string[]]$MovedPaths
+        [string[]]$PlannedPaths,
+        [string[]]$HadExistingPaths
     )
-    foreach ($rel in $MovedPaths) {
-        $livePath = Join-Path $TargetRoot $rel
+    # Always inspect the ACTUAL backup directory contents so recovery works even if killed
+    # between moving a path and updating the journal.
+    $toRestore = New-Object System.Collections.Generic.HashSet[string]([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($rel in (Get-PresentManagedPaths -RootDir $BackupRoot)) {
+        $toRestore.Add($rel) | Out-Null
+    }
+    foreach ($rel in $HadExistingPaths) {
+        if (Test-Path -LiteralPath (Join-Path $BackupRoot $rel)) {
+            $toRestore.Add($rel) | Out-Null
+        }
+    }
+    foreach ($rel in $toRestore) {
         $bakPath = Join-Path $BackupRoot $rel
+        $livePath = Join-Path $TargetRoot $rel
         if (Test-Path -LiteralPath $bakPath) {
             if (Test-Path -LiteralPath $livePath) {
                 Remove-Item -LiteralPath $livePath -Recurse -Force
@@ -81,48 +142,99 @@ function Restore-FromRollback {
             Move-Item -LiteralPath $bakPath -Destination $livePath -Force
         }
     }
+    # Remove any newly introduced paths that did NOT exist before the failed update.
+    if ($PlannedPaths -and $PlannedPaths.Count -gt 0) {
+        $hadSet = New-Object System.Collections.Generic.HashSet[string]([System.StringComparer]::OrdinalIgnoreCase)
+        foreach ($h in $HadExistingPaths) { $hadSet.Add($h) | Out-Null }
+        foreach ($rel in $PlannedPaths) {
+            if (-not $hadSet.Contains($rel)) {
+                $newOnly = Join-Path $TargetRoot $rel
+                if (Test-Path -LiteralPath $newOnly) {
+                    Remove-Item -LiteralPath $newOnly -Recurse -Force
+                }
+            }
+        }
+    }
+    # Verify every path recorded as pre-existing is now present in TargetRoot before declaring recovery successful.
+    foreach ($rel in $HadExistingPaths) {
+        if (!(Test-Path -LiteralPath (Join-Path $TargetRoot $rel))) {
+            throw "Recovery verification failed: expected pre-existing path is missing: $rel"
+        }
+    }
 }
 
-function Write-UpdateState {
-    param(
-        [string]$Path,
-        [hashtable]$State
-    )
-    $json = $State | ConvertTo-Json -Depth 4
-    [IO.File]::WriteAllText($Path, $json, [Text.UTF8Encoding]::new($false))
+function Invoke-StartupRecovery {
+    param([string]$TargetRoot)
+    $journalExists = Test-Path -LiteralPath $statePath -PathType Leaf
+    $leftoverBackups = @(Get-ChildItem -LiteralPath $TargetRoot -Force -Directory | Where-Object { $_.Name -like '.update-backup-*' } | Sort-Object LastWriteTime -Descending)
+    $leftoverStages = @(Get-ChildItem -LiteralPath $TargetRoot -Force -Directory | Where-Object { $_.Name -like '.update-stage-*' })
+
+    if (-not $journalExists -and $leftoverBackups.Count -eq 0 -and $leftoverStages.Count -eq 0) {
+        return
+    }
+
+    Write-Output 'Detected interrupted previous update; starting reconciled recovery...'
+    $parsed = $null
+    if ($journalExists) {
+        try {
+            $raw = Get-Content -LiteralPath $statePath -Raw -Encoding UTF8
+            $parsed = $raw | ConvertFrom-Json
+        } catch {
+            Write-Warning 'Update journal is corrupt/unreadable; reconciling directly from backup directories.'
+            $parsed = $null
+        }
+    }
+
+    # IMPORTANT: If recovery fails at any point, do NOT delete the journal or backup directories!
+    if ($null -ne $parsed -and $parsed.phase -eq 'committed') {
+        foreach ($bak in $leftoverBackups) {
+            Remove-Item -LiteralPath $bak.FullName -Recurse -Force
+        }
+        foreach ($stg in $leftoverStages) {
+            Remove-Item -LiteralPath $stg.FullName -Recurse -Force
+        }
+        if ($journalExists) {
+            Remove-Item -LiteralPath $statePath -Force
+        }
+        return
+    }
+
+    $backupDir = $null
+    if ($null -ne $parsed -and $parsed.backupDir -and (Test-Path -LiteralPath $parsed.backupDir)) {
+        $backupDir = $parsed.backupDir
+    } elseif ($leftoverBackups.Count -gt 0) {
+        $backupDir = $leftoverBackups[0].FullName
+    }
+
+    if ($backupDir) {
+        $planned = @()
+        $hadExisting = @()
+        if ($null -ne $parsed) {
+            if ($parsed.plannedPaths) { $planned = @($parsed.plannedPaths) }
+            if ($parsed.hadExistingPaths) { $hadExisting = @($parsed.hadExistingPaths) }
+        }
+        Restore-FromBackupReconciled -TargetRoot $TargetRoot -BackupRoot $backupDir -PlannedPaths $planned -HadExistingPaths $hadExisting
+        Write-Output "Recovered previous application files from $backupDir."
+    }
+
+    # Only clean up temporary directories and journal AFTER reconciliation verified OK.
+    foreach ($bak in $leftoverBackups) {
+        if (Test-Path -LiteralPath $bak.FullName) {
+            Remove-Item -LiteralPath $bak.FullName -Recurse -Force
+        }
+    }
+    foreach ($stg in $leftoverStages) {
+        if (Test-Path -LiteralPath $stg.FullName) {
+            Remove-Item -LiteralPath $stg.FullName -Recurse -Force
+        }
+    }
+    if ($journalExists) {
+        Remove-Item -LiteralPath $statePath -Force
+    }
 }
 
 # 1. Recover automatically if a previous update was interrupted mid-swap.
-if (Test-Path -LiteralPath $statePath -PathType Leaf) {
-    Write-Output 'Detected interrupted previous update; recovering previous working version...'
-    try {
-        $prevState = Get-Content -LiteralPath $statePath -Raw -Encoding UTF8 | ConvertFrom-Json
-        if ($prevState.phase -eq 'swapping' -and $prevState.backupDir -and (Test-Path -LiteralPath $prevState.backupDir)) {
-            $backedUp = @()
-            if ($prevState.backedUpPaths) { $backedUp = @($prevState.backedUpPaths) }
-            Restore-FromRollback -TargetRoot $resolvedInstall -BackupRoot $prevState.backupDir -MovedPaths $backedUp
-            if ($prevState.swappedNewPaths) {
-                foreach ($rel in @($prevState.swappedNewPaths)) {
-                    if ($backedUp -notcontains $rel) {
-                        $newOnly = Join-Path $resolvedInstall $rel
-                        if (Test-Path -LiteralPath $newOnly) {
-                            Remove-Item -LiteralPath $newOnly -Recurse -Force
-                        }
-                    }
-                }
-            }
-            Write-Output 'Recovered previous application files from rollback backup.'
-        }
-        if ($prevState.stageDir -and (Test-Path -LiteralPath $prevState.stageDir)) {
-            Remove-Item -LiteralPath $prevState.stageDir -Recurse -Force -ErrorAction SilentlyContinue
-        }
-        if ($prevState.backupDir -and (Test-Path -LiteralPath $prevState.backupDir)) {
-            Remove-Item -LiteralPath $prevState.backupDir -Recurse -Force -ErrorAction SilentlyContinue
-        }
-    } finally {
-        Remove-Item -LiteralPath $statePath -Force -ErrorAction SilentlyContinue
-    }
-}
+Invoke-StartupRecovery -TargetRoot $resolvedInstall
 
 # 2. Stop any running OpenLabel instance in the target directory.
 $existingStop = Join-Path $resolvedInstall 'scripts\stop.ps1'
@@ -142,13 +254,12 @@ if (-not $SkipBackup -and (Test-Path -LiteralPath $existingDb -PathType Leaf)) {
     Write-Output "Existing data backed up to $backupPath"
 }
 
-# 4. Staged, rollback-safe file update when installing to a separate target directory.
+# 4. Staged, write-ahead journaled, rollback-safe file update.
 $isSeparateInstall = $resolvedSource.ToLowerInvariant() -ne $resolvedInstall.ToLowerInvariant()
 $stageDir = $null
 $rollbackDir = $null
-$backedUpPaths = New-Object System.Collections.Generic.List[string]
-$swappedNewPaths = New-Object System.Collections.Generic.List[string]
-$swapped = $false
+$plannedPaths = New-Object System.Collections.Generic.List[string]
+$hadExistingPaths = New-Object System.Collections.Generic.List[string]
 
 try {
     if ($isSeparateInstall) {
@@ -158,13 +269,12 @@ try {
         New-Item -ItemType Directory -Path $stageDir -Force | Out-Null
 
         Write-Output "Staging OpenLabel files in $stageDir..."
-        $stagedPaths = New-Object System.Collections.Generic.List[string]
         foreach ($folder in $updateFolders) {
             $src = Join-Path $resolvedSource $folder
             $dst = Join-Path $stageDir $folder
             New-Item -ItemType Directory -Path (Split-Path $dst -Parent) -Force | Out-Null
             Copy-Item -LiteralPath $src -Destination $dst -Recurse -Force
-            $stagedPaths.Add($folder) | Out-Null
+            $plannedPaths.Add($folder) | Out-Null
         }
         foreach ($file in $updateFiles) {
             $srcFile = Join-Path $resolvedSource $file
@@ -172,7 +282,7 @@ try {
                 $dstFile = Join-Path $stageDir $file
                 New-Item -ItemType Directory -Path (Split-Path $dstFile -Parent) -Force | Out-Null
                 Copy-Item -LiteralPath $srcFile -Destination $dstFile -Force
-                $stagedPaths.Add($file) | Out-Null
+                $plannedPaths.Add($file) | Out-Null
             }
         }
 
@@ -183,45 +293,42 @@ try {
             }
         }
 
+        # Snapshot pre-existing paths BEFORE any move, then persist write-ahead atomic journal!
+        foreach ($rel in $plannedPaths) {
+            if (Test-Path -LiteralPath (Join-Path $resolvedInstall $rel)) {
+                $hadExistingPaths.Add($rel) | Out-Null
+            }
+        }
         New-Item -ItemType Directory -Path $rollbackDir -Force | Out-Null
-        Write-UpdateState -Path $statePath -State @{
+        Write-UpdateJournalAtomic -Path $statePath -State @{
+            schemaVersion = 2
             phase = 'swapping'
             stageDir = $stageDir
             backupDir = $rollbackDir
-            backedUpPaths = @()
-            swappedNewPaths = @()
+            plannedPaths = @($plannedPaths)
+            hadExistingPaths = @($hadExistingPaths)
         }
 
         # Move existing live items into rollback backup.
-        foreach ($rel in $stagedPaths) {
-            $livePath = Join-Path $resolvedInstall $rel
-            if (Test-Path -LiteralPath $livePath) {
-                Move-ItemRelative -FromRoot $resolvedInstall -ToRoot $rollbackDir -RelativePath $rel
-                $backedUpPaths.Add($rel) | Out-Null
-                Write-UpdateState -Path $statePath -State @{
-                    phase = 'swapping'
-                    stageDir = $stageDir
-                    backupDir = $rollbackDir
-                    backedUpPaths = @($backedUpPaths)
-                    swappedNewPaths = @($swappedNewPaths)
-                }
+        $firstBackupMoved = $false
+        foreach ($rel in $hadExistingPaths) {
+            Move-ItemRelative -FromRoot $resolvedInstall -ToRoot $rollbackDir -RelativePath $rel
+            if (-not $firstBackupMoved) {
+                $firstBackupMoved = $true
+                Test-PauseHook -PhaseName 'after_first_backup_move'
             }
         }
 
         # Move staged items into live installation.
         Write-Output "Activating staged OpenLabel files in $resolvedInstall..."
-        foreach ($rel in $stagedPaths) {
+        $firstSwapMoved = $false
+        foreach ($rel in $plannedPaths) {
             Move-ItemRelative -FromRoot $stageDir -ToRoot $resolvedInstall -RelativePath $rel
-            $swappedNewPaths.Add($rel) | Out-Null
-            Write-UpdateState -Path $statePath -State @{
-                phase = 'swapping'
-                stageDir = $stageDir
-                backupDir = $rollbackDir
-                backedUpPaths = @($backedUpPaths)
-                swappedNewPaths = @($swappedNewPaths)
+            if (-not $firstSwapMoved) {
+                $firstSwapMoved = $true
+                Test-PauseHook -PhaseName 'after_first_swap_move'
             }
         }
-        $swapped = $true
     }
 
     if ($SimulateFailureAfterSwap) {
@@ -254,36 +361,39 @@ try {
         Write-Output "Start Menu shortcuts created in $shortcutDir"
     }
 
-    # Commit complete: remove temporary staging, rollback backup, and state marker.
-    if ($stageDir -and (Test-Path -LiteralPath $stageDir)) {
-        Remove-Item -LiteralPath $stageDir -Recurse -Force -ErrorAction SilentlyContinue
-    }
-    if ($rollbackDir -and (Test-Path -LiteralPath $rollbackDir)) {
-        Remove-Item -LiteralPath $rollbackDir -Recurse -Force -ErrorAction SilentlyContinue
-    }
-    if (Test-Path -LiteralPath $statePath) {
-        Remove-Item -LiteralPath $statePath -Force -ErrorAction SilentlyContinue
+    # Commit complete: record committed journal atomically BEFORE deleting backup directory.
+    if ($isSeparateInstall) {
+        Write-UpdateJournalAtomic -Path $statePath -State @{
+            schemaVersion = 2
+            phase = 'committed'
+            stageDir = $stageDir
+            backupDir = $rollbackDir
+            plannedPaths = @($plannedPaths)
+            hadExistingPaths = @($hadExistingPaths)
+        }
+        Test-PauseHook -PhaseName 'before_commit_cleanup'
+        if ($stageDir -and (Test-Path -LiteralPath $stageDir)) {
+            Remove-Item -LiteralPath $stageDir -Recurse -Force -ErrorAction SilentlyContinue
+        }
+        if ($rollbackDir -and (Test-Path -LiteralPath $rollbackDir)) {
+            Remove-Item -LiteralPath $rollbackDir -Recurse -Force -ErrorAction SilentlyContinue
+        }
+        if (Test-Path -LiteralPath $statePath) {
+            Remove-Item -LiteralPath $statePath -Force -ErrorAction SilentlyContinue
+        }
     }
 } catch {
     $originalError = $_
     if ($isSeparateInstall -and $rollbackDir -and (Test-Path -LiteralPath $rollbackDir)) {
         Write-Warning "Update failed ($($originalError.Exception.Message)). Rolling back to previous working version..."
-        foreach ($rel in $swappedNewPaths) {
-            if (-not $backedUpPaths.Contains($rel)) {
-                $newOnly = Join-Path $resolvedInstall $rel
-                if (Test-Path -LiteralPath $newOnly) {
-                    Remove-Item -LiteralPath $newOnly -Recurse -Force -ErrorAction SilentlyContinue
-                }
-            }
+        Restore-FromBackupReconciled -TargetRoot $resolvedInstall -BackupRoot $rollbackDir -PlannedPaths @($plannedPaths) -HadExistingPaths @($hadExistingPaths)
+        Remove-Item -LiteralPath $rollbackDir -Recurse -Force
+        if ($stageDir -and (Test-Path -LiteralPath $stageDir)) {
+            Remove-Item -LiteralPath $stageDir -Recurse -Force -ErrorAction SilentlyContinue
         }
-        Restore-FromRollback -TargetRoot $resolvedInstall -BackupRoot $rollbackDir -MovedPaths @($backedUpPaths)
-        Remove-Item -LiteralPath $rollbackDir -Recurse -Force -ErrorAction SilentlyContinue
-    }
-    if ($stageDir -and (Test-Path -LiteralPath $stageDir)) {
-        Remove-Item -LiteralPath $stageDir -Recurse -Force -ErrorAction SilentlyContinue
-    }
-    if (Test-Path -LiteralPath $statePath) {
-        Remove-Item -LiteralPath $statePath -Force -ErrorAction SilentlyContinue
+        if (Test-Path -LiteralPath $statePath) {
+            Remove-Item -LiteralPath $statePath -Force
+        }
     }
     throw $originalError
 }

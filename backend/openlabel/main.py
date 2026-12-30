@@ -35,6 +35,7 @@ def create_app(
     async def lifespan(_app: FastAPI):
         migrate(database_path)
         inspect_media(data_directory, database_path)
+        ai_services["manager"].recover_pending_swaps()
         try:
             yield
         finally:

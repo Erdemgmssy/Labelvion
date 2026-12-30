@@ -345,7 +345,7 @@ def approve_suggestions(
             f"SELECT * FROM ai_suggestions WHERE project_id = ? AND id IN ({placeholders})",
             (project_id, *unique_ids),
         ).fetchall()
-        if not rows:
+        if not rows or len(rows) != len(unique_ids):
             raise ApiError(404, "suggestion_not_found")
         pending = [dict(r) for r in rows if r["status"] == "pending"]
         if not pending or len(pending) != len(rows):
@@ -384,9 +384,9 @@ def approve_suggestions(
             split = asset["split"]
 
             if task_type == "image_classification":
+                if len(pending) != 1:
+                    raise ApiError(422, "multiple_classification_suggestions")
                 chosen = label_override_id or pending[0]["mapped_label_id"]
-                if existing_cls is not None and len(pending) > 1:
-                    raise ApiError(422, "invalid_annotation_set")
                 saved = apply_annotation_set(
                     connection,
                     project_id,
@@ -446,6 +446,8 @@ def approve_suggestions(
                 raise ApiError(409, "suggestion_stale")
 
             if task_type == "text_classification":
+                if len(pending) != 1:
+                    raise ApiError(422, "multiple_classification_suggestions")
                 chosen = label_override_id or pending[0]["mapped_label_id"]
                 saved_detail = apply_text_annotation_set(
                     connection,
