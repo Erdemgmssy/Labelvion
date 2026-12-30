@@ -1,11 +1,13 @@
 from collections import Counter
 from dataclasses import dataclass, field
 from hashlib import sha256
+import json
 from math import isfinite
 from pathlib import Path
 import re
 from typing import Literal
 
+from openlabel.api.annotations import polygon_area
 from openlabel.api.errors import ApiError
 from openlabel.api.projects import project_row
 from openlabel.imaging.images import hamming_distance, perceptual_hash_file
@@ -40,6 +42,8 @@ class Box:
     y: float
     width: float
     height: float
+    points: tuple[tuple[float, float], ...] | None = None
+    invalid_polygon: bool = False
 
 
 @dataclass(frozen=True)
@@ -144,14 +148,32 @@ def load_dataset(database_path: Path, project_id: str) -> Dataset:
                FROM assets WHERE project_id = ? ORDER BY id""", (project_id,)
         )}
         rows = connection.execute(
-            """SELECT b.id, b.project_id, b.asset_id, b.label_id, b.x, b.y, b.width, b.height
-               FROM annotations b LEFT JOIN assets a ON a.id = b.asset_id
+            """SELECT b.id, b.project_id, b.asset_id, b.label_id, b.x, b.y, b.width, b.height, p.points_json
+               FROM annotations b
+               LEFT JOIN assets a ON a.id = b.asset_id
+               LEFT JOIN annotation_polygons p ON p.annotation_id = b.id
                WHERE a.project_id = ? OR (b.project_id = ? AND a.id IS NULL) ORDER BY b.id""",
             (project_id, project_id),
         )
         orphan_boxes = 0
         for row in rows:
             fields = dict(row)
+            raw_points = fields.pop("points_json")
+            points: tuple[tuple[float, float], ...] | None = None
+            invalid_polygon = False
+            if raw_points is not None:
+                try:
+                    parsed = json.loads(raw_points)
+                    if not isinstance(parsed, list) or len(parsed) < 3:
+                        invalid_polygon = True
+                    else:
+                        points = tuple((float(pt[0]), float(pt[1])) for pt in parsed if isinstance(pt, list) and len(pt) == 2)
+                        if len(points) != len(parsed):
+                            invalid_polygon = True
+                except (ValueError, TypeError):
+                    invalid_polygon = True
+            fields["points"] = points
+            fields["invalid_polygon"] = invalid_polygon
             image = images.get(fields.pop("asset_id"))
             if image is None:
                 orphan_boxes += 1
@@ -224,8 +246,20 @@ def box_findings(dataset: Dataset, image: Image, label_ids: set[str]) -> tuple[C
         if size_ok and (box.x < 0 or box.y < 0 or box.x + box.width > image.width or box.y + box.height > image.height):
             errors["box_outside_image"] += 1
             continue
+        if box.invalid_polygon:
+            errors["invalid_polygon"] += 1
+            continue
+        if box.points is not None:
+            if (
+                len(box.points) < 3
+                or any(not numeric(px) or not numeric(py) for px, py in box.points)
+                or (size_ok and any(px < 0 or py < 0 or px > image.width or py > image.height for px, py in box.points))
+                or polygon_area(box.points) <= 0
+            ):
+                errors["invalid_polygon"] += 1
+                continue
 
-        signature = (box.label_id, *coordinates)
+        signature = (box.label_id, *coordinates, box.points)
         if signature in seen:
             errors["duplicate_boxes"] += 1
             continue

@@ -23,7 +23,10 @@ export function VersionDialog({ projectId, assetId, current, classes, close, cho
       <ul>{snapshot.annotations.map((box) => <li key={box.id}>
         <span className="label-swatch" style={{ background: labelColor(box.label_id, labels.get(box.label_id)?.sort_order) }} />
         <strong>{labels.get(box.label_id)?.name ?? editor.unknownClass}</strong>
-        <small> x {coordinate(box.x)} · y {coordinate(box.y)} · W {coordinate(box.width)} · H {coordinate(box.height)}</small>
+        <small>
+          {box.points ? `${editor.shapePolygon} (${editor.verticesCount(box.points.length)}) · ` : ''}
+          x {coordinate(box.x)} · y {coordinate(box.y)} · W {coordinate(box.width)} · H {coordinate(box.height)}
+        </small>
       </li>)}</ul>
     </section>;
   }

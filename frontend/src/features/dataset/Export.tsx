@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ExportPreview } from '../../api/dataset';
 import { downloadExport, errorCode, projectPath } from '../../api/workspace';
+import type { ExportFormat } from '../../api/workspace';
 import { RequestError } from '../../app/RequestError';
 import { useQuery } from '../../app/useQuery';
 import { errorMessage } from '../../locales/messages';
@@ -9,7 +10,7 @@ import type { DatasetProps } from './Report';
 
 export function Export({ projectId, text, data }: DatasetProps) {
   const query = useQuery<ExportPreview>(`${projectPath(projectId)}/exports/preview`);
-  const [format, setFormat] = useState<'yolo' | 'coco'>('yolo');
+  const [format, setFormat] = useState<ExportFormat>('yolo');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [downloaded, setDownloaded] = useState(false);
@@ -47,8 +48,13 @@ export function Export({ projectId, text, data }: DatasetProps) {
         <button type="button" disabled={busy} onClick={() => { setError(''); setDownloaded(false); query.refresh(); }}>{text.retry}</button></div>
       <p className="muted">{data.exportHint}</p>
       <div className="export-actions"><label className="field">{data.exportFormat}<select value={format} onChange={(event) => {
-        setFormat(event.target.value as typeof format); setDownloaded(false);
-      }} disabled={busy}><option value="yolo">YOLO Detection</option><option value="coco">COCO Detection</option></select></label>
+        setFormat(event.target.value as ExportFormat); setDownloaded(false);
+      }} disabled={busy}>
+        <option value="yolo">YOLO Detection</option>
+        <option value="coco">COCO Detection</option>
+        <option value="yolo_seg">YOLO Segmentation</option>
+        <option value="coco_seg">COCO Segmentation</option>
+      </select></label>
       <button className="primary" type="button" onClick={download} disabled={!result.ready || busy}>{busy ? data.running : data.download}</button></div>
       {error && <p role="alert" className="error">{errorMessage(text, error)}</p>}
       {downloaded && <p role="status" className="success-text">{data.downloaded}</p>}

@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { centered, drawBox, fitted, inside, moveBox, pan, resizeBox, toImage, toViewport, zoomAt } from './geometry';
+import {
+  centered, drawBox, fitted, fromPolygonPairs, insertVertex, inside, moveBox, movePolygon,
+  moveVertex, pan, polygonArea, polygonBounds, removeVertex, resizeBox, toImage, toPolygonPairs, toViewport, zoomAt,
+} from './geometry';
 
 describe('canonical image coordinates', () => {
   it.each([{ width: 640, height: 480 }, { width: 480, height: 640 }, { width: 320, height: 320 }, { width: 6000, height: 4300 }])(
@@ -70,5 +73,28 @@ describe('canonical image coordinates', () => {
       expect(recovered.width).toBeCloseTo(expected.width, 10);
       expect(recovered.height).toBeCloseTo(expected.height, 10);
     }
+  });
+
+  it('computes polygon bounds, area, clamped moves, vertex edits and edge insertion/removal', () => {
+    const bounds = { width: 100, height: 80 };
+    const triangle = [{ x: 10, y: 10 }, { x: 50, y: 10 }, { x: 30, y: 50 }];
+    expect(polygonBounds(triangle)).toEqual({ x: 10, y: 10, width: 40, height: 40 });
+    expect(polygonArea(triangle)).toBeCloseTo(800, 10);
+
+    const moved = movePolygon(triangle, { x: 80, y: -30 }, bounds);
+    expect(polygonBounds(moved)).toEqual({ x: 60, y: 0, width: 40, height: 40 });
+
+    const reshaped = moveVertex(triangle, 2, { x: 120, y: 95 }, bounds);
+    expect(reshaped[2]).toEqual({ x: 100, y: 80 });
+
+    const quad = insertVertex(triangle, 0, { x: 30, y: 5 }, bounds);
+    expect(quad).toHaveLength(4);
+    expect(quad[1]).toEqual({ x: 30, y: 5 });
+
+    expect(removeVertex(triangle, 0)).toBeNull();
+    const backToTriangle = removeVertex(quad, 1);
+    expect(backToTriangle).toEqual(triangle);
+
+    expect(fromPolygonPairs(toPolygonPairs(triangle))).toEqual(triangle);
   });
 });

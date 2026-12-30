@@ -149,14 +149,19 @@ def media_router(root: Path, database_path: Path) -> APIRouter:
             )
             return AssetPage(items=[Asset(**dict(row)) for row in rows], page=page, page_size=page_size, total=total)
 
-    @router.get("/{asset_id}")
+    @router.get("/{asset_id}", response_model=AssetDetail, response_model_exclude_none=True)
     def get_asset(project_id: str, asset_id: str) -> AssetDetail:
         with connect(database_path, read_only=True, named_rows=True) as connection:
             connection.execute("BEGIN")
             asset = get_asset_row(connection, project_id, asset_id)
             return AssetDetail(**dict(asset), annotations=read_annotations(connection, project_id, asset_id))
 
-    @router.put("/{asset_id}/annotation-set", openapi_extra=annotation_request_schema())
+    @router.put(
+        "/{asset_id}/annotation-set",
+        response_model=AssetDetail,
+        response_model_exclude_none=True,
+        openapi_extra=annotation_request_schema(),
+    )
     async def put_annotations(project_id: str, asset_id: str, request: Request) -> AssetDetail:
         data = await annotation_payload(request)
         saved = await run_in_threadpool(save_annotation_set, database_path, project_id, asset_id, data)

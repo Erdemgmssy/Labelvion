@@ -33,6 +33,8 @@ export interface AssetPage {
   total: number;
 }
 
+export type PolygonPoint = [number, number];
+
 export interface Annotation {
   id: string;
   label_id: string;
@@ -40,6 +42,7 @@ export interface Annotation {
   y: number;
   width: number;
   height: number;
+  points?: PolygonPoint[];
 }
 
 export interface AnnotationContent {
@@ -102,7 +105,9 @@ export async function write<T>(
   return response.status === 204 ? undefined as T : response.json() as Promise<T>;
 }
 
-export async function requestArchive(projectId: string, format: 'yolo' | 'coco', token: string, signal: AbortSignal): Promise<Blob> {
+export type ExportFormat = 'yolo' | 'coco' | 'yolo_seg' | 'coco_seg';
+
+export async function requestArchive(projectId: string, format: ExportFormat, token: string, signal: AbortSignal): Promise<Blob> {
   const response = await fetch(`${projectPath(projectId)}/exports`, {
     method: 'POST', signal, headers: { [clientHeader]: 'web', 'Content-Type': 'application/json' },
     body: JSON.stringify({ format, token }),
@@ -111,7 +116,7 @@ export async function requestArchive(projectId: string, format: 'yolo' | 'coco',
   return response.blob();
 }
 
-export async function downloadExport(projectId: string, format: 'yolo' | 'coco', token: string, signal: AbortSignal): Promise<void> {
+export async function downloadExport(projectId: string, format: ExportFormat, token: string, signal: AbortSignal): Promise<void> {
   const archive = await requestArchive(projectId, format, token, signal);
   if (signal.aborted) return;
   const url = URL.createObjectURL(archive);

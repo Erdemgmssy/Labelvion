@@ -1,4 +1,5 @@
 from collections.abc import Sequence
+import json
 from pathlib import Path
 import sqlite3
 from typing import Annotated, Literal
@@ -12,13 +13,35 @@ from openlabel.storage.database import write_transaction
 
 
 MAX_ANNOTATIONS = 1000
-MAX_ANNOTATION_BODY = 512 * 1024
+MAX_POLYGON_POINTS = 500
+MAX_ANNOTATION_BODY = 1024 * 1024
 MAX_REVISION = 2**53 - 1
 AssetStatus = Literal["pending", "labeled", "negative"]
 AssetSplit = Literal["unassigned", "train", "val", "test"]
 Identifier = Annotated[str, Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")]
 Coordinate = Annotated[FiniteFloat, Field(ge=0)]
 Extent = Annotated[FiniteFloat, Field(gt=0)]
+PolygonPoint = Annotated[list[Coordinate], Field(min_length=2, max_length=2)]
+
+
+def polygon_area(points: Sequence[Sequence[float]]) -> float:
+    if len(points) < 3:
+        return 0.0
+    total = 0.0
+    count = len(points)
+    for index in range(count):
+        x1, y1 = points[index]
+        x2, y2 = points[(index + 1) % count]
+        total += x1 * y2 - x2 * y1
+    return abs(total) * 0.5
+
+
+def polygon_bounds(points: Sequence[Sequence[float]]) -> tuple[float, float, float, float]:
+    xs = [point[0] for point in points]
+    ys = [point[1] for point in points]
+    min_x, max_x = min(xs), max(xs)
+    min_y, max_y = min(ys), max(ys)
+    return min_x, min_y, max_x - min_x, max_y - min_y
 
 
 class Annotation(BaseModel):
@@ -29,6 +52,25 @@ class Annotation(BaseModel):
     y: Coordinate
     width: Extent
     height: Extent
+    points: list[PolygonPoint] | None = None
+
+    @model_validator(mode="after")
+    def validate_polygon(self):
+        if self.points is not None:
+            if len(self.points) < 3 or len(self.points) > MAX_POLYGON_POINTS:
+                raise ValueError("Polygon requires between 3 and 500 vertices.")
+            min_x, min_y, width, height = polygon_bounds(self.points)
+            if width <= 0 or height <= 0 or polygon_area(self.points) <= 0:
+                raise ValueError("Polygon must have positive area.")
+            tolerance = 1e-4
+            if (
+                abs(self.x - min_x) > tolerance
+                or abs(self.y - min_y) > tolerance
+                or abs(self.width - width) > tolerance
+                or abs(self.height - height) > tolerance
+            ):
+                raise ValueError("Polygon bounding box must match its vertices.")
+        return self
 
 
 class AnnotationSet(BaseModel):
@@ -43,15 +85,17 @@ class AnnotationSet(BaseModel):
         if len({box.id for box in self.annotations}) != len(self.annotations):
             raise ValueError("Annotation IDs must be unique.")
         if self.status == "labeled" and not self.annotations:
-            raise ValueError("A labeled image requires at least one box.")
+            raise ValueError("A labeled image requires at least one annotation.")
         if self.status == "negative" and self.annotations:
-            raise ValueError("A negative image cannot have boxes.")
+            raise ValueError("A negative image cannot have annotations.")
         return self
 
 
 def annotation_request_schema() -> dict:
     schema = AnnotationSet.model_json_schema()
-    schema["properties"]["annotations"]["items"] = schema.pop("$defs")["Annotation"]
+    defs = schema.pop("$defs", None)
+    if defs and "Annotation" in defs:
+        schema["properties"]["annotations"]["items"] = defs["Annotation"]
     return {"requestBody": {"required": True, "content": {"application/json": {"schema": schema}}}}
 
 
@@ -81,15 +125,30 @@ def get_asset_row(connection: sqlite3.Connection, project_id: str, asset_id: str
 
 def read_annotations(connection: sqlite3.Connection, project_id: str, asset_id: str) -> list[Annotation]:
     rows = connection.execute(
-        "SELECT id, label_id, x, y, width, height FROM annotations WHERE project_id = ? AND asset_id = ? ORDER BY rowid",
+        """SELECT a.id, a.label_id, a.x, a.y, a.width, a.height, p.points_json
+           FROM annotations a
+           LEFT JOIN annotation_polygons p ON p.annotation_id = a.id
+           WHERE a.project_id = ? AND a.asset_id = ?
+           ORDER BY a.rowid""",
         (project_id, asset_id),
     )
-    return [Annotation(**dict(row)) for row in rows]
+    items: list[Annotation] = []
+    for row in rows:
+        data = dict(row)
+        raw_points = data.pop("points_json")
+        if raw_points is not None:
+            data["points"] = json.loads(raw_points)
+        items.append(Annotation(**data))
+    return items
 
 
 def validate_boxes(connection: sqlite3.Connection, project_id: str, asset: sqlite3.Row, boxes: Sequence[Annotation]) -> None:
-    if any(box.x + box.width > asset["width"] or box.y + box.height > asset["height"] for box in boxes):
-        raise ApiError(422, "box_out_of_bounds")
+    width, height = asset["width"], asset["height"]
+    for box in boxes:
+        if box.x + box.width > width or box.y + box.height > height:
+            raise ApiError(422, "box_out_of_bounds")
+        if box.points is not None and any(px > width or py > height for px, py in box.points):
+            raise ApiError(422, "box_out_of_bounds")
     valid_labels = {row[0] for row in connection.execute("SELECT id FROM labels WHERE project_id = ?", (project_id,))}
     if any(box.label_id not in valid_labels for box in boxes):
         raise ApiError(422, "invalid_annotation_label")
@@ -116,6 +175,15 @@ def save_annotation_set(path: Path, project_id: str, asset_id: str, data: Annota
             "INSERT INTO annotations (id, project_id, asset_id, label_id, x, y, width, height) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             ((box.id, project_id, asset_id, box.label_id, box.x, box.y, box.width, box.height) for box in data.annotations),
         )
+        polygons = [
+            (box.id, json.dumps(box.points, allow_nan=False))
+            for box in data.annotations if box.points is not None
+        ]
+        if polygons:
+            connection.executemany(
+                "INSERT INTO annotation_polygons (annotation_id, points_json) VALUES (?, ?)",
+                polygons,
+            )
         connection.execute(
             "UPDATE assets SET status = ?, split = ?, revision = revision + 1 WHERE project_id = ? AND id = ?",
             (data.status, data.split, project_id, asset_id),

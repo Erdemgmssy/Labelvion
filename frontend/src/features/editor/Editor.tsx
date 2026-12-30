@@ -18,7 +18,7 @@ import { createSaveQueue } from './saveQueue';
 import type { SaveState } from './saveQueue';
 import { coordinate, VersionDialog } from './VersionDialog';
 import { Viewport } from './Viewport';
-import type { Tool, ViewCommand } from './Viewport';
+import type { PolygonCommand, Tool, ViewCommand } from './Viewport';
 import './editor.css';
 
 interface EditorProps {
@@ -66,6 +66,8 @@ function EditorSession({ projectId, assetId, context, text, locale, navigationGu
   const [visible, setVisible] = useState(true);
   const [zoom, setZoom] = useState(1);
   const [command, setCommand] = useState<ViewCommand>({ action: 'fit', serial: 0 });
+  const [polygonCommand, setPolygonCommand] = useState<PolygonCommand>({ action: 'finish', serial: 0 });
+  const [draftPointCount, setDraftPointCount] = useState(0);
   const [cancel, setCancel] = useState(0);
   const [modal, setModal] = useState<'negative' | 'help' | 'conflict' | 'recover' | ''>('');
   const [editWarning, setEditWarning] = useState('');
@@ -156,6 +158,7 @@ function EditorSession({ projectId, assetId, context, text, locale, navigationGu
 
   function save() { if (!modal) void queue.current?.flush(); }
   function view(action: ViewCommand['action']) { setCommand((previous) => ({ action, serial: previous.serial + 1 })); }
+  function polyAction(action: PolygonCommand['action']) { setPolygonCommand((previous) => ({ action, serial: previous.serial + 1 })); }
   function go(id: string | null | undefined) { if (id && id !== assetId) window.location.hash = galleryRoute(projectId, context, id); }
 
   function edit(box: Annotation) {
@@ -198,11 +201,17 @@ function EditorSession({ projectId, assetId, context, text, locale, navigationGu
       if (event.altKey) return;
       if (key === ' ' && target instanceof Element && target.closest('button, a, summary')) return;
       const behavior: Record<string, () => void> = {
-        v: () => setTool('select'), b: () => setTool('draw'), ' ': () => setSpace(true),
+        v: () => setTool('select'), b: () => setTool('draw'), p: () => setTool('polygon'), ' ': () => setSpace(true),
+        enter: () => { if (tool === 'polygon') polyAction('finish'); },
+        backspace: () => { if (tool === 'polygon') polyAction('pop'); },
         escape: () => { setCancel((value) => value + 1); setSelected(''); }, delete: removeSelected,
         arrowleft: () => go(navigation.data?.previous_id), arrowright: () => go(navigation.data?.next_id), f: () => view('fit'),
       };
-      if (Object.hasOwn(behavior, key)) { event.preventDefault(); behavior[key](); }
+      if (Object.hasOwn(behavior, key)) {
+        if ((key === 'enter' || key === 'backspace') && tool !== 'polygon') return;
+        event.preventDefault();
+        behavior[key]();
+      }
     }
     function release(event: KeyboardEvent) { if (event.code === 'Space') setSpace(false); }
     function blur() { setSpace(false); }
@@ -210,7 +219,7 @@ function EditorSession({ projectId, assetId, context, text, locale, navigationGu
     window.addEventListener('keyup', release);
     window.addEventListener('blur', blur);
     return () => { window.removeEventListener('keydown', keys); window.removeEventListener('keyup', release); window.removeEventListener('blur', blur); };
-  }, [modal, navigation.data, selected, projectId, assetId, context]);
+  }, [modal, navigation.data, selected, projectId, assetId, context, tool]);
 
   const current = history.current;
   const selectedBox = current.annotations.find((box) => box.id === selected);
@@ -218,7 +227,8 @@ function EditorSession({ projectId, assetId, context, text, locale, navigationGu
   const navigationData = navigation.data;
   const activeFilters = [context.status, context.split].filter(Boolean)
     .map((value) => text[value as AnnotationContent['status'] | AnnotationContent['split']]);
-  const shortcuts = [['V', editor.select], ['B', editor.draw], ['Space', editor.keyboardPan], ['Delete', editor.deleteBox],
+  const shortcuts = [['V', editor.select], ['B', editor.draw], ['P', editor.polygon], ['Enter', editor.finishPolygon],
+    ['Backspace', editor.undoVertex], ['Space', editor.keyboardPan], ['Delete', editor.deleteBox],
     ['Esc', editor.cancelGesture], ['Ctrl+Z', editor.undo], ['Ctrl+Shift+Z / Ctrl+Y', editor.redo], ['Ctrl+S', editor.manualSave],
     ['← / →', `${editor.previousImage} / ${editor.nextImage}`], ['F', editor.fit]];
 
@@ -240,6 +250,7 @@ function EditorSession({ projectId, assetId, context, text, locale, navigationGu
       <aside className="editor-toolbar" aria-label={editor.tools}>
         <ToolButton title={editor.select} description={editor.toolHelp.select} icon="↖" pressed={tool === 'select'} onClick={() => setTool('select')} />
         <ToolButton title={editor.draw} description={editor.toolHelp.draw} icon="□" pressed={tool === 'draw'} onClick={() => setTool('draw')} />
+        <ToolButton title={editor.polygon} description={editor.toolHelp.polygon} icon="⬠" pressed={tool === 'polygon'} onClick={() => setTool('polygon')} />
         <ToolButton title={editor.hand} description={editor.toolHelp.hand} icon="✥" pressed={tool === 'hand' || space} onClick={() => setTool('hand')} />
         <hr />
         <ToolButton title={editor.zoomIn} description={editor.toolHelp.zoomIn} icon="+" onClick={() => view('in')} />
@@ -255,8 +266,16 @@ function EditorSession({ projectId, assetId, context, text, locale, navigationGu
           <label className="boxes-toggle"><input type="checkbox" checked={visible} onChange={(event) => setVisible(event.target.checked)} />{editor.show}</label>
           <span className="scale" aria-label={editor.viewScale}>{(zoom < .1 ? +(zoom * 100).toFixed(1) : Math.round(zoom * 100))}%</span></div>
         <Viewport asset={initial} src={assetMedia(projectId, assetId)} boxes={current.annotations} classes={classes}
-          activeLabel={activeClass} selected={selected} tool={tool} space={space} visible={visible} command={command} cancel={cancel}
-          onSelect={setSelected} onEdit={edit} onZoom={setZoom} text={editor} />
+          activeLabel={activeClass} selected={selected} tool={tool} space={space} visible={visible} command={command}
+          polygonCommand={polygonCommand} cancel={cancel}
+          onSelect={setSelected} onEdit={edit} onZoom={setZoom} onDraftCount={setDraftPointCount} text={editor} />
+        {tool === 'polygon' && <div className="polygon-bar">
+          <span>{draftPointCount > 0 ? editor.verticesCount(draftPointCount) : editor.polygonHint}</span>
+          {draftPointCount > 0 && <div className="polygon-bar-actions">
+            <button type="button" onClick={() => polyAction('pop')}>{editor.undoVertex}</button>
+            <button type="button" className="primary" disabled={draftPointCount < 3} onClick={() => polyAction('finish')}>{editor.finishPolygon}</button>
+          </div>}
+        </div>}
         <div className="canvas-bottom">
           {navigation.error && <RequestError code={navigation.error} text={text} retry={navigation.refresh} />}
           <div className="strip-head">
@@ -290,10 +309,12 @@ function EditorSession({ projectId, assetId, context, text, locale, navigationGu
           <div className="editor-box-list">{current.annotations.map((box, index) => <button type="button" key={box.id}
             aria-pressed={selected === box.id} onClick={() => { setSelected(box.id); setTool('select'); }}>
             <span className="label-swatch" style={{ background: labelColor(box.label_id, labels.get(box.label_id)?.sort_order) }} />
-            <span>{index + 1}. {labels.get(box.label_id)?.name ?? editor.unknownClass}</span>
+            <span>{index + 1}. {labels.get(box.label_id)?.name ?? editor.unknownClass}
+              {box.points ? ` (${editor.shapePolygon} · ${box.points.length})` : ''}</span>
           </button>)}</div>
           {selectedBox && <div className="selected-box">
-            <h3>{editor.selectedBox}</h3>
+            <h3>{editor.selectedBox} · {selectedBox.points ? `${editor.shapePolygon} (${editor.verticesCount(selectedBox.points.length)})` : editor.shapeBox}</h3>
+            {selectedBox.points && <p className="muted">{editor.polygonEditHint}</p>}
             <label className="field">{editor.classForBox}<select value={selectedBox.label_id} onChange={(event) => edit({ ...selectedBox, label_id: event.target.value })}>
               {!labels.has(selectedBox.label_id) && <option value={selectedBox.label_id} disabled>{editor.unknownClass}</option>}
               {classes.map((label) => <option key={label.id} value={label.id}>{label.name}</option>)}
