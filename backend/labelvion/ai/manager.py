@@ -7,6 +7,7 @@ import logging
 import os
 from pathlib import Path
 import shutil
+import ssl
 import sys
 import threading
 from typing import Any
@@ -610,7 +611,23 @@ class ModelManager:
                                     on_progress(downloaded_bytes, total_bytes)
                     except ApiError:
                         raise
+                    except ssl.SSLError as error:
+                        host = (urlparse(spec.url).hostname or "unknown")
+                        logger.warning("Model download TLS error for %s (host=%s): %s", manifest.id, host, type(error).__name__)
+                        raise ApiError(503, "model_download_tls_error") from error
                     except (URLError, TimeoutError, OSError) as error:
+                        reason = getattr(error, "reason", None)
+                        host = (urlparse(spec.url).hostname or "unknown")
+                        if isinstance(reason, ssl.SSLError):
+                            logger.warning("Model download TLS error for %s (host=%s): %s", manifest.id, host, type(reason).__name__)
+                            raise ApiError(503, "model_download_tls_error") from error
+                        logger.warning(
+                            "Model download network error for %s (host=%s): %s (%s)",
+                            manifest.id,
+                            host,
+                            type(error).__name__,
+                            type(reason).__name__ if reason is not None else "no_reason",
+                        )
                         raise ApiError(503, "model_download_network_error") from error
                     actual_digest = hasher.hexdigest()
                     if spec.sha256 and actual_digest != spec.sha256.lower():

@@ -97,10 +97,12 @@ Model Yöneticisi’nde modeli seçip indirmeyi onayla. Uyumlu, bağımsız ONNX
 
 İlk kurulum bağlantı gerektirebilir. Kurulumdan sonra etiketleme, kalite denetimi ve dışa aktarım çevrimdışı çalışır. Önceden kurulmuş modellerin çıkarımı da yereldir. İsteğe bağlı model indirmesi açık onay ve SHA-256 doğrulaması gerektirir.
 
-## Bilinen sınırlamalar
+## Bilinen sınırlamalar (`v1.0.0-beta.1`)
 
 - Uygulama tek kullanıcıya yöneliktir ve yalnızca yerel adrese bağlanır.
-- Etiketli ZIP içe aktarma YOLO/COCO Detection biçimleriyle sınırlıdır. Segmentasyon dışa aktarılabilir.
+- Etiketli ZIP içe aktarma YOLO Detection ve COCO Detection biçimleriyle sınırlıdır. Segmentasyon, ImageFolder, CSV ve JSON yalnızca dışa aktarma biçimidir.
+- Temiz Windows kurulumlarında ONNX Runtime için **Microsoft Visual C++ Redistributable 2015–2022 (x64)** gerekir. `Install-AI-Runtime.cmd` bunu otomatik kontrol eder ve eksikse resmi Microsoft imzalı kurucuyu onayınızla indirip doğrular.
+- **Açık Windows Sandbox bulgusu:** Bir temiz Windows Sandbox denemesinde katalog modelleri indirilemedi. Ana makinede 7 modelin tamamı `us.aws.cdn.hf.co` adresine HTTP 200 ile yönlenmektedir; TLS veya SHA-256 devre dışı bırakılmadan ayrıntılı TLS/ağ günlüklemesi ve `model_download_tls_error` mesajı eklendi.
 - Yapay zekâ doğruluğu ve bellek kullanımı modele bağlıdır.
 - Ayrı temiz Windows 10/11 ortamında sistem ağı kapalı kabul testi açıktır. [Kabul kılavuzu](docs/MANUAL_ACCEPTANCE_TEST.tr.md)
 

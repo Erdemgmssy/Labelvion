@@ -99,12 +99,14 @@ Select a model in Model Manager and confirm its download. You can also import a 
 
 Setup may require an internet connection. Dataset editing, quality checks, exports and inference with installed models run offline. Model downloads are optional, require confirmation and verify SHA-256. A cloud account, API key, and telemetry service are not required.
 
-## Known limitations
+## Known limitations (`v1.0.0-beta.1`)
 
 - Single-user, loopback-only application. It is unsuitable for shared or public network deployments.
-- The ZIP importer accepts detection datasets. Segmentation export is supported.
+- The ZIP importer accepts YOLO Detection and COCO Detection datasets. Segmentation, ImageFolder, CSV, and JSON are export-only.
+- On clean Windows installations, ONNX Runtime requires **Microsoft Visual C++ Redistributable 2015–2022 (x64)**. `Install-AI-Runtime.cmd` checks for it and prompts before downloading and verifying the official Microsoft-signed installer.
+- **Open Windows Sandbox finding:** In one clean Windows Sandbox test, catalog model downloads did not complete. All 7 catalog URLs redirect cleanly to `us.aws.cdn.hf.co` (HTTP 200) on the host machine; safe TLS/network diagnostic logging and a distinct `model_download_tls_error` message have been added without disabling TLS or SHA-256 verification.
 - Custom model import checks supported operators and inputs. Accuracy and memory usage depend on the model and hardware.
-- A separate clean Windows machine or VM with networking disabled still needs release acceptance. [Acceptance checklist](docs/MANUAL_ACCEPTANCE_TEST.tr.md)
+- Physical network-off and clean-machine acceptance tests remain open. [Acceptance checklist](docs/MANUAL_ACCEPTANCE_TEST.tr.md)
 
 ## Project
 

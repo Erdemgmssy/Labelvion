@@ -1,4 +1,4 @@
-# Labelvion v1.0.0 Release Notes (Release Candidate)
+# Labelvion v1.0.0-beta.1 Release Notes (Beta Pre-release)
 
 Labelvion is a free, MIT-licensed, offline-first dataset annotation platform built for Windows (x64) with zero paid APIs, cloud accounts, telemetry, Docker, or WSL requirements.
 
@@ -15,11 +15,13 @@ Labelvion is a free, MIT-licensed, offline-first dataset annotation platform bui
 
 ## Windows Package Checksum
 
-- **File:** `Labelvion-windows-x64.zip` (`919,632` bytes, `85` files)
-- **SHA-256:** `A99B2A68EACD6A2F44C351B86CD9AA1E84D9BB219DE795E9468F6D4822855ECA`
+- **File:** `Labelvion-windows-x64.zip` (`923,194` bytes, `85` files)
+- **SHA-256:** `A7BAD3DE59EA04C18E8839F2588296E64AC4F007163F4C4CDD7EC807E2AE8965`
 
 ## Known Limitations
 
 - Single-user local workstation workflow (`127.0.0.1`); not designed for multi-user or public network exposure.
-- Model training is outside the scope of v1.0.0.
-- Clean-machine Windows 10/11 acceptance testing should be completed using [docs/MANUAL_ACCEPTANCE_TEST.tr.md](MANUAL_ACCEPTANCE_TEST.tr.md) before public release.
+- Model training is outside the scope of `v1.0.0-beta.1`.
+- On clean Windows machines, ONNX Runtime requires **Microsoft Visual C++ Redistributable 2015–2022 (x64)**; `Install-AI-Runtime.cmd` checks for it and prompts before downloading the official Microsoft-signed installer.
+- **Open investigation (Windows Sandbox):** In one clean Windows Sandbox test, AI catalog downloads failed (exact Sandbox-side cause not yet confirmed; host machine verified all 7 Hugging Face URLs redirect to `us.aws.cdn.hf.co` with HTTP 200). Safe diagnostic logging and distinct `model_download_tls_error` handling were added without disabling TLS or SHA-256 checks.
+- Clean-machine Windows 10/11 physical network-off acceptance testing should be completed using [docs/MANUAL_ACCEPTANCE_TEST.tr.md](MANUAL_ACCEPTANCE_TEST.tr.md).
