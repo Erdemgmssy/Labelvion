@@ -8,6 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from openlabel.api.dataset import dataset_router
+from openlabel.api.dataset_import import dataset_import_router
 from openlabel.api.errors import error_response, install_error_handlers
 from openlabel.api.health import health_router
 from openlabel.api.media import media_router
@@ -46,6 +47,7 @@ def create_app(data_directory: Path | None = None, frontend_directory: Path | No
     app.include_router(projects_router(database_path))
     app.include_router(media_router(data_directory, database_path))
     app.include_router(dataset_router(data_directory, database_path))
+    app.include_router(dataset_import_router(data_directory, database_path))
 
     if frontend_directory is None:
         frontend_directory = Path(__file__).resolve().parents[2] / "frontend" / "dist"

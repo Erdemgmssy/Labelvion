@@ -48,11 +48,13 @@ def checked_dimensions(data: bytes, suffix: str) -> tuple[int, int]:
     return width, height
 
 
-def prepare_image(data: bytes, suffix: str, dimensions: tuple[int, int]) -> tuple[np.ndarray, np.ndarray]:
+def prepare_image(data: bytes, suffix: str, dimensions: tuple[int, int], *, orient: bool = True) -> tuple[np.ndarray, np.ndarray]:
     width, height = dimensions
 
     # IMREAD_COLOR applies JPEG EXIF orientation. PNG uses UNCHANGED for alpha and bit depth.
     flags = cv2.IMREAD_UNCHANGED if suffix == ".png" else cv2.IMREAD_COLOR
+    if suffix == ".jpg" and not orient:
+        flags |= cv2.IMREAD_IGNORE_ORIENTATION
     try:
         image = cv2.imdecode(np.frombuffer(data, dtype=np.uint8), flags)
     except cv2.error as error:

@@ -91,6 +91,15 @@ const english = {
     export_preview_changed: 'The dataset or its files changed. Refresh the export preview.',
     export_blocked: 'Quality checks are blocking this export.',
     export_failed: 'The ZIP archive could not be created.',
+    invalid_import_zip: 'Choose a readable ZIP containing ordinary, unencrypted files.',
+    unsafe_import_path: 'The ZIP contains an unsafe or ambiguous file path.',
+    invalid_import_annotations: 'The dataset contains unsupported or inconsistent class, split or box information.',
+    import_missing_file: 'A required dataset file is missing or ambiguous.',
+    import_dimensions_changed: 'An image size differs from its COCO annotation record.',
+    import_limit: 'The dataset exceeds the ZIP import limits.',
+    import_preview_changed: 'The ZIP or project details changed. Preview the import again.',
+    import_already_applied: 'This import already created a project. Open it from the project list.',
+    import_save_failed: 'The project could not be imported. Check local storage and try again.',
   },
 };
 
@@ -187,6 +196,15 @@ const turkish: typeof english = {
     export_preview_changed: 'Veri seti veya dosyaları değişti. Dışa aktarma ön izlemesini yenile.',
     export_blocked: 'Kalite kontrolleri bu dışa aktarımı engelliyor.',
     export_failed: 'ZIP arşivi oluşturulamadı.',
+    invalid_import_zip: 'Okunabilen ve şifrelenmemiş normal dosyalar içeren bir ZIP seç.',
+    unsafe_import_path: 'ZIP, güvenli olmayan veya birden fazla dosyaya karşılık gelen bir yol içeriyor.',
+    invalid_import_annotations: 'Veri setinde desteklenmeyen veya tutarsız sınıf, küme ya da kutu bilgisi var.',
+    import_missing_file: 'Veri setinde gerekli bir dosya eksik veya birden fazla eşleşme var.',
+    import_dimensions_changed: 'Bir görüntünün boyutu COCO etiket kaydındaki boyutla uyuşmuyor.',
+    import_limit: 'Veri seti ZIP içe aktarma sınırlarını aşıyor.',
+    import_preview_changed: 'ZIP ya da proje bilgisi değişti. İçe aktarımı yeniden ön izle.',
+    import_already_applied: 'Bu içe aktarım zaten bir proje oluşturdu. Proje listesinden açabilirsin.',
+    import_save_failed: 'Proje içe aktarılamadı. Yerel depolamayı kontrol edip tekrar dene.',
   },
 };
 

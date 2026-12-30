@@ -89,17 +89,20 @@ def asset_filter(project_id: str, status: AssetStatus | None, split: AssetSplit 
     return " AND ".join(clauses), values
 
 
-async def parse_upload(request: Request) -> FormData:
+async def parse_upload(
+    request: Request, *, max_files: int | None = None, max_fields: int = 0, max_body: int | None = None,
+) -> FormData:
     if request.headers.get("content-type", "").partition(";")[0].strip().lower() != "multipart/form-data":
         raise ApiError(415, "multipart_required")
 
+    body_limit = MAX_BODY_BYTES if max_body is None else max_body
     # Verify the actual body before passing any bytes to the multipart parser.
     with SpooledTemporaryFile(max_size=1024 * 1024) as spool:
         total = 0
         try:
             async for chunk in request.stream():
                 total += len(chunk)
-                if total > MAX_BODY_BYTES:
+                if total > body_limit:
                     raise ApiError(413, "body_limit")
                 await run_in_threadpool(spool.write, chunk)
         except ClientDisconnect as error:
@@ -111,7 +114,8 @@ async def parse_upload(request: Request) -> FormData:
                 yield chunk
             yield b""
 
-        parser = CompleteMultipartParser(request.headers, chunks(), max_files=MAX_FILES, max_fields=0)
+        parser = CompleteMultipartParser(request.headers, chunks(), max_files=MAX_FILES if max_files is None else max_files,
+                                         max_fields=max_fields)
         try:
             form = await parser.parse()
         except (MultiPartException, MultipartParseError) as error:

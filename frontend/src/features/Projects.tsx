@@ -9,17 +9,20 @@ import { errorMessage } from '../locales/messages';
 import type { Locale, Messages } from '../locales/messages';
 import { editorMessages } from '../locales/editor';
 import { datasetMessages } from '../locales/dataset';
+import { importMessages } from '../locales/datasetImport';
 import { Gallery } from './Gallery';
 import { Labels } from './Labels';
 import type { GalleryContext } from './editor/navigation';
 import { Quality, Statistics } from './dataset/Statistics';
 import { Split } from './dataset/Split';
 import { Export } from './dataset/Export';
+import { Import } from './dataset/Import';
 import './dataset/dataset.css';
 
 export function ProjectList({ text, locale }: { text: Messages; locale: Locale }) {
   const projects = useQuery<Project[]>(projectsPath);
   const [creating, setCreating] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [name, setName] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -45,9 +48,12 @@ export function ProjectList({ text, locale }: { text: Messages; locale: Locale }
     <>
       <div className="page-heading">
         <div><h1>{text.projects}</h1>{projects.data && <p>{text.projectCount(projects.data.length)}</p>}</div>
-        <button className="primary" type="button" onClick={() => { setName(''); setError(''); setCreating(true); }}>
-          <span aria-hidden="true">＋</span> {text.newProject}
-        </button>
+        <div className="actions project-actions">
+          <button type="button" onClick={() => setImporting(true)}>{importMessages[locale].title}</button>
+          <button className="primary" type="button" onClick={() => { setName(''); setError(''); setCreating(true); }}>
+            <span aria-hidden="true">＋</span> {text.newProject}
+          </button>
+        </div>
       </div>
       {projects.loading && <p role="status">{text.loading}</p>}
       {projects.error && <RequestError code={projects.error} text={text} retry={projects.refresh} />}
@@ -73,6 +79,7 @@ export function ProjectList({ text, locale }: { text: Messages; locale: Locale }
           <div className="actions"><button type="button" onClick={close} disabled={saving}>{text.cancel}</button><button className="primary" disabled={saving}>{text.createProject}</button></div>
         </form>
       </Dialog>}
+      {importing && <Import text={text} locale={locale} close={() => setImporting(false)} />}
     </>
   );
 }

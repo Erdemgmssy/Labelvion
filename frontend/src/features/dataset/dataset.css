@@ -48,3 +48,5 @@
   .dataset-findings li { grid-template-columns: auto minmax(0, 1fr); }
   .dataset-blocker { grid-column: 2; }
 }
+.project-actions { flex-wrap: wrap; }
+.dialog-form .dataset-panel { padding: 0; overflow-wrap: anywhere; }

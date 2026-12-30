@@ -124,6 +124,31 @@ export async function downloadExport(projectId: string, format: 'yolo' | 'coco',
   window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
+export type ImportFormat = 'yolo' | 'coco';
+
+export interface DatasetImportPreview {
+  token: string;
+  labels: string[];
+  images: number;
+  boxes: number;
+  negative: number;
+  splits: Partial<Record<AssetSplit, number>>;
+}
+
+export function importDataset(format: ImportFormat, name: string, archive: File): Promise<DatasetImportPreview>;
+export function importDataset(format: ImportFormat, name: string, archive: File, token: string): Promise<Project>;
+export async function importDataset(format: ImportFormat, name: string, archive: File, token?: string): Promise<DatasetImportPreview | Project> {
+  const body = new FormData();
+  body.set('name', name);
+  body.set('archive', archive);
+  if (token !== undefined) body.set('token', token);
+  const response = await fetch(`/api/v1/dataset-imports/${format}${token === undefined ? '/preview' : ''}`, {
+    method: 'POST', headers: { [clientHeader]: 'web' }, body,
+  });
+  if (!response.ok) throw responseError(await response.json().catch(() => null), response.status);
+  return response.json() as Promise<DatasetImportPreview | Project>;
+}
+
 export function assetQuery(projectId: string, page: number, status: string, split: string): string {
   const query = new URLSearchParams({ page: String(page) });
   if (status) query.set('status', status);
