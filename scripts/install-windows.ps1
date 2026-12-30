@@ -541,6 +541,17 @@ function Invoke-Install {
             $stopShortcut.Description = 'Stop Labelvion local service'
             $stopShortcut.Save()
             Write-Output "Start Menu shortcuts created in $shortcutDir"
+
+            $desktopDir = [Environment]::GetFolderPath('Desktop')
+            if ($desktopDir -and (Test-Path -LiteralPath $desktopDir -PathType Container)) {
+                $desktopShortcut = $shell.CreateShortcut((Join-Path $desktopDir 'Labelvion.lnk'))
+                $desktopShortcut.TargetPath = Join-Path $resolvedInstall 'Labelvion.cmd'
+                $desktopShortcut.WorkingDirectory = $resolvedInstall
+                $desktopShortcut.Description = 'Start Labelvion local dataset annotation platform'
+                if (Test-Path -LiteralPath $icon -PathType Leaf) { $desktopShortcut.IconLocation = "$icon,0" }
+                $desktopShortcut.Save()
+                Write-Output "Desktop shortcut created at $(Join-Path $desktopDir 'Labelvion.lnk')"
+            }
         }
 
         if ($isSeparateInstall) {
@@ -567,7 +578,8 @@ function Invoke-Install {
     Write-Output "Labelvion installation complete."
     Write-Output "  Application: $resolvedInstall"
     Write-Output "  User data:   $DataDir (preserved)"
-    Write-Output "Double-click Labelvion.cmd to launch."
+    Write-Output "Launch Labelvion using the Desktop/Start Menu shortcut or $(Join-Path $resolvedInstall 'Labelvion.cmd')."
+    Write-Output "Optional AI Runtime: run $(Join-Path $resolvedInstall 'Install-AI-Runtime.cmd') when you want local ONNX inference."
 }
 
 $updateLockPath = Get-SafeUpdatePath -Root $resolvedInstall -RelativePath '.openlabel-update.lock'

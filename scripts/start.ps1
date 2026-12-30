@@ -7,9 +7,35 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
+$localPython = Join-Path $root '.venv\Scripts\python.exe'
+if (!(Test-Path -LiteralPath $localPython -PathType Leaf)) {
+    $candidates = @()
+    if ($env:LABELVION_INSTALL_DIR) { $candidates += $env:LABELVION_INSTALL_DIR }
+    if ($env:LOCALAPPDATA) {
+        $candidates += (Join-Path $env:LOCALAPPDATA 'Labelvion\app')
+        $candidates += (Join-Path $env:LOCALAPPDATA 'OpenLabel\app')
+    }
+    foreach ($candidate in $candidates) {
+        if (-not $candidate) { continue }
+        $candidateRoot = [IO.Path]::GetFullPath($candidate).TrimEnd('\')
+        $currentRoot = [IO.Path]::GetFullPath($root).TrimEnd('\')
+        if ($candidateRoot -ieq $currentRoot) { continue }
+        $candidatePython = Join-Path $candidateRoot '.venv\Scripts\python.exe'
+        $candidateStart = Join-Path $candidateRoot 'scripts\start.ps1'
+        if ((Test-Path -LiteralPath $candidatePython -PathType Leaf) -and (Test-Path -LiteralPath $candidateStart -PathType Leaf)) {
+            Write-Output "Launching installed Labelvion from $candidateRoot"
+            $delegateArgs = @{}
+            if ($Production) { $delegateArgs['Production'] = $true }
+            if ($OpenBrowser) { $delegateArgs['OpenBrowser'] = $true }
+            if ($NodeExecutable) { $delegateArgs['NodeExecutable'] = $NodeExecutable }
+            & $candidateStart @delegateArgs
+            exit $LASTEXITCODE
+        }
+    }
+}
 $runDirectory = Join-Path $root '.run'
 $statePath = Join-Path $runDirectory 'processes.json'
-$python = Join-Path $root '.venv\Scripts\python.exe'
+$python = $localPython
 $frontend = Join-Path $root 'frontend'
 $backend = Join-Path $root 'backend'
 . (Join-Path $PSScriptRoot 'process-state.ps1')
@@ -109,7 +135,7 @@ try {
         throw 'Labelvion is already running. Use scripts/stop.ps1 first.'
     }
     if (!(Test-Path -LiteralPath $python -PathType Leaf)) {
-        throw 'Create the Python virtual environment and install the locked dependencies first.'
+        throw 'Labelvion is not installed yet. Run Install-Labelvion.cmd first, then launch Labelvion from the Desktop/Start Menu shortcut or the installed folder.'
     }
     if ($Production) {
         if (!(Test-Path -LiteralPath (Join-Path $frontend 'dist\index.html') -PathType Leaf)) {
