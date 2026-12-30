@@ -1,6 +1,6 @@
 # Labelvion geliştirme yol haritası
 
-Aşama 0–8 tamamlandı. Eski denetim kayıtlarında proje OpenLabel adıyla geçer. Labelvion v1.0.0 için yerel yayın hazırlığı, ayrı temiz Windows kabulü ve proje sahibi onayı ayrı kaydedilir.
+Aşama 0–8 ve Labelvion v1.0.0 yerel yayın hazırlığı tamamlandı. Eski denetim kayıtlarında proje OpenLabel adıyla geçer. Ayrı temiz Windows kabulü ve kamuya yayın onayı açık. [RELEASE_PREPARATION.md](RELEASE_PREPARATION.md)
 
 İlk sürümün hedefi, Windows'ta çalışan bir geliştiricinin yerel JPG/PNG koleksiyonunu kutularla etiketleyip denetlenebilir bir YOLO veya COCO nesne tespiti veri setine dönüştürmesidir. Aşama 1–8 (8.1–8.8 dâhil tüm ana aşamalar) tamamlandı. [PROJECT_STATUS.md](PROJECT_STATUS.md)
 
