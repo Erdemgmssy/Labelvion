@@ -3,16 +3,26 @@ from dataclasses import dataclass, field
 from hashlib import sha256
 from math import isfinite
 from pathlib import Path
+import re
 from typing import Literal
 
 from openlabel.api.errors import ApiError
 from openlabel.api.projects import project_row
+from openlabel.imaging.images import hamming_distance, perceptual_hash_file
 from openlabel.storage.database import connect
-from openlabel.storage.media import media_file, is_link
+from openlabel.storage.media import is_link, media_file
 
 
 SPLITS = ("train", "val", "test")
 COMPLETED = ("labeled", "negative")
+PHASH_PATTERN = re.compile(r"^[a-f0-9]{16}$")
+SIMILAR_HAMMING_THRESHOLD = 6
+MAX_SIMILAR_PAIRS = 500
+TINY_BOX_EDGE = 3.0
+OVERLAP_DIFFERENT_CLASS_IOU = 0.85
+NEAR_DUPLICATE_SAME_CLASS_IOU = 0.90
+IMBALANCE_MIN_RATIO = 5.0
+IMBALANCE_MIN_GAP = 4
 
 
 @dataclass(frozen=True)
@@ -42,6 +52,7 @@ class Image:
     status: str
     split: str
     revision: int
+    phash: str | None = None
     boxes: list[Box] = field(default_factory=list)
 
 
@@ -61,6 +72,24 @@ class Finding:
     asset_id: str | None = None
     name: str | None = None
     count: int = 1
+    related_asset_id: str | None = None
+    related_name: str | None = None
+    label_id: str | None = None
+    label_name: str | None = None
+    detail: str | None = None
+
+
+@dataclass(frozen=True)
+class SimilarPair:
+    asset_id: str
+    name: str
+    split: str
+    related_asset_id: str
+    related_name: str
+    related_split: str
+    distance: int
+    similarity: float
+    cross_split: bool
 
 
 @dataclass(frozen=True)
@@ -78,10 +107,22 @@ class Review:
     excluded: list[ExcludedImage]
     findings: list[Finding]
     splits: dict[str, int]
+    similar_pairs: list[SimilarPair] = field(default_factory=list)
 
     @property
     def ready(self) -> bool:
         return not any(issue.blocks_export for issue in self.findings)
+
+    def summary(self) -> dict[str, int]:
+        return {
+            "similar_pairs": len(self.similar_pairs),
+            "cross_split_leaks": sum(pair.cross_split for pair in self.similar_pairs),
+            "imbalanced_classes": sum(issue.code in {"class_imbalance", "unused_class", "class_absent_in_train"} for issue in self.findings),
+            "inconsistent_annotations": sum(
+                issue.code in {"tiny_box", "overlapping_different_classes", "near_duplicate_boxes", "inconsistent_similar_labels"}
+                for issue in self.findings
+            ),
+        }
 
     def token(self) -> str:
         digest = sha256()
@@ -99,7 +140,7 @@ def load_dataset(database_path: Path, project_id: str) -> Dataset:
             "SELECT id, name FROM labels WHERE project_id = ? ORDER BY sort_order, id", (project_id,)
         )]
         images = {row["id"]: Image(**dict(row)) for row in connection.execute(
-            """SELECT id, original_name, media_path, width, height, status, split, revision
+            """SELECT id, original_name, media_path, width, height, status, split, revision, phash
                FROM assets WHERE project_id = ? ORDER BY id""", (project_id,)
         )}
         rows = connection.execute(
@@ -144,39 +185,160 @@ def numeric(value: object) -> bool:
     return isinstance(value, (int, float)) and isfinite(value)
 
 
-def box_findings(dataset: Dataset, image: Image, label_ids: set[str]) -> Counter[str]:
-    issues: Counter[str] = Counter()
+def box_iou(first: Box, second: Box) -> float:
+    x1 = max(first.x, second.x)
+    y1 = max(first.y, second.y)
+    x2 = min(first.x + first.width, second.x + second.width)
+    y2 = min(first.y + first.height, second.y + second.height)
+    if x2 <= x1 or y2 <= y1:
+        return 0.0
+    intersection = (x2 - x1) * (y2 - y1)
+    union = first.width * first.height + second.width * second.height - intersection
+    return intersection / union if union > 0 else 0.0
+
+
+def box_findings(dataset: Dataset, image: Image, label_ids: set[str]) -> tuple[Counter[str], Counter[str]]:
+    errors: Counter[str] = Counter()
+    warnings: Counter[str] = Counter()
     size_ok = all(isinstance(side, int) and side > 0 for side in (image.width, image.height))
     if not size_ok:
-        issues["invalid_image_size"] += 1
+        errors["invalid_image_size"] += 1
     if image.status == "labeled" and not image.boxes:
-        issues["labeled_without_boxes"] += 1
+        errors["labeled_without_boxes"] += 1
     if image.status == "negative" and image.boxes:
-        issues["negative_with_boxes"] += 1
+        errors["negative_with_boxes"] += 1
 
     seen: set[tuple] = set()
+    valid_boxes: list[Box] = []
     for box in image.boxes:
-        if box.project_id != dataset.project_id or box.label_id not in label_ids:
-            issues["invalid_label_reference"] += 1
+        label_valid = box.project_id == dataset.project_id and box.label_id in label_ids
+        if not label_valid:
+            errors["invalid_label_reference"] += 1
         coordinates = (box.x, box.y, box.width, box.height)
         if not all(numeric(value) for value in coordinates):
-            issues["invalid_coordinates"] += 1
+            errors["invalid_coordinates"] += 1
             continue
         if box.width <= 0 or box.height <= 0:
-            issues["nonpositive_box"] += 1
-        elif size_ok and (box.x < 0 or box.y < 0 or box.x + box.width > image.width or box.y + box.height > image.height):
-            issues["box_outside_image"] += 1
+            errors["nonpositive_box"] += 1
+            continue
+        if size_ok and (box.x < 0 or box.y < 0 or box.x + box.width > image.width or box.y + box.height > image.height):
+            errors["box_outside_image"] += 1
+            continue
 
         signature = (box.label_id, *coordinates)
         if signature in seen:
-            issues["duplicate_boxes"] += 1
+            errors["duplicate_boxes"] += 1
+            continue
         seen.add(signature)
-    return issues
+        if label_valid:
+            if box.width < TINY_BOX_EDGE or box.height < TINY_BOX_EDGE:
+                warnings["tiny_box"] += 1
+            valid_boxes.append(box)
+
+    for index, first in enumerate(valid_boxes):
+        for second in valid_boxes[index + 1:]:
+            overlap = box_iou(first, second)
+            if first.label_id != second.label_id and overlap >= OVERLAP_DIFFERENT_CLASS_IOU:
+                warnings["overlapping_different_classes"] += 1
+            elif first.label_id == second.label_id and overlap >= NEAR_DUPLICATE_SAME_CLASS_IOU:
+                warnings["near_duplicate_boxes"] += 1
+    return errors, warnings
+
+
+def _similarity_checks(
+    dataset: Dataset,
+    hashes: list[tuple[Image, str]],
+) -> tuple[list[SimilarPair], list[Finding]]:
+    pairs: list[SimilarPair] = []
+    findings: list[Finding] = []
+    for index, (first, first_hash) in enumerate(hashes):
+        for second, second_hash in hashes[index + 1:]:
+            distance = hamming_distance(first_hash, second_hash)
+            if distance > SIMILAR_HAMMING_THRESHOLD:
+                continue
+            similarity = round(100.0 * (64 - distance) / 64.0, 1)
+            cross_split = first.split in SPLITS and second.split in SPLITS and first.split != second.split
+            pairs.append(SimilarPair(
+                asset_id=first.id, name=first.original_name, split=first.split,
+                related_asset_id=second.id, related_name=second.original_name, related_split=second.split,
+                distance=distance, similarity=similarity, cross_split=cross_split,
+            ))
+            findings.append(Finding(
+                "similar_images", "warning", False, first.id, first.original_name, 1,
+                related_asset_id=second.id, related_name=second.original_name, detail=f"{similarity:.1f}%",
+            ))
+            if cross_split:
+                findings.append(Finding(
+                    "cross_split_leakage", "warning", False, first.id, first.original_name, 1,
+                    related_asset_id=second.id, related_name=second.original_name,
+                    detail=f"{first.split} / {second.split}",
+                ))
+            if first.status in COMPLETED and second.status in COMPLETED:
+                first_sig = (first.status, frozenset(box.label_id for box in first.boxes if box.project_id == dataset.project_id))
+                second_sig = (second.status, frozenset(box.label_id for box in second.boxes if box.project_id == dataset.project_id))
+                if first_sig != second_sig:
+                    findings.append(Finding(
+                        "inconsistent_similar_labels", "warning", False, first.id, first.original_name, 1,
+                        related_asset_id=second.id, related_name=second.original_name,
+                    ))
+            if len(pairs) >= MAX_SIMILAR_PAIRS:
+                return pairs, findings
+    return pairs, findings
+
+
+def _class_distribution_checks(dataset: Dataset, included: list[Image], counts: dict[str, int]) -> list[Finding]:
+    findings: list[Finding] = []
+    if not dataset.labels:
+        return findings
+
+    all_counts: Counter[str] = Counter()
+    has_labeled = False
+    for image in dataset.images.values():
+        if image.status == "labeled":
+            has_labeled = True
+        for box in image.boxes:
+            if box.project_id == dataset.project_id:
+                all_counts[box.label_id] += 1
+
+    if has_labeled:
+        for label in dataset.labels:
+            if all_counts[label.id] == 0:
+                findings.append(Finding("unused_class", "warning", False, label_id=label.id, label_name=label.name, count=0))
+
+    active_counts = [all_counts[label.id] for label in dataset.labels if all_counts[label.id] > 0]
+    if len(active_counts) >= 2:
+        max_count = max(active_counts)
+        for label in dataset.labels:
+            label_count = all_counts[label.id]
+            if label_count > 0 and max_count / label_count >= IMBALANCE_MIN_RATIO and max_count - label_count >= IMBALANCE_MIN_GAP:
+                findings.append(Finding(
+                    "class_imbalance", "warning", False,
+                    label_id=label.id, label_name=label.name, count=label_count,
+                    detail=f"{label_count} / {max_count}",
+                ))
+
+    if counts["train"] > 0 and (counts["val"] > 0 or counts["test"] > 0):
+        train_counts: Counter[str] = Counter()
+        eval_counts: Counter[str] = Counter()
+        for image in included:
+            target = train_counts if image.split == "train" else eval_counts
+            for box in image.boxes:
+                if box.project_id == dataset.project_id:
+                    target[box.label_id] += 1
+        for label in dataset.labels:
+            if eval_counts[label.id] > 0 and train_counts[label.id] == 0:
+                findings.append(Finding(
+                    "class_absent_in_train", "warning", False,
+                    label_id=label.id, label_name=label.name, count=eval_counts[label.id],
+                ))
+
+    return findings
 
 
 def review_dataset(dataset: Dataset, data_directory: Path) -> Review:
     included, excluded, findings = [], [], []
     paths: dict[str, Path] = {}
+    hashes: list[tuple[Image, str]] = []
     counts = dict.fromkeys(SPLITS, 0)
     label_ids = {label.id for label in dataset.labels}
     train_objects = 0
@@ -198,19 +360,33 @@ def review_dataset(dataset: Dataset, data_directory: Path) -> Review:
                 findings.append(Finding("unassigned_image", "warning", False, image.id, image.original_name))
             excluded.append(ExcludedImage(image.id, image.original_name, reasons))
 
-        issues = box_findings(dataset, image, label_ids)
+        errors, warnings = box_findings(dataset, image, label_ids)
+        resolved_path: Path | None = None
         try:
             path = media_file(data_directory, image.id, image.media_path)
             if not path.is_file() or is_link(path):
                 raise FileNotFoundError
+            resolved_path = path
             if member:
                 paths[image.id] = path
         except (ApiError, OSError):
-            issues["missing_media"] += 1
-        for code, count in issues.items():
+            errors["missing_media"] += 1
+
+        if resolved_path is not None:
+            digest = image.phash if image.phash and PHASH_PATTERN.fullmatch(image.phash) else perceptual_hash_file(resolved_path)
+            if digest is not None:
+                hashes.append((image, digest))
+
+        for code, count in errors.items():
             findings.append(Finding(code, "error", member, image.id, image.original_name, count))
-        if member and image.split == "train" and image.status == "labeled" and not issues:
+        for code, count in warnings.items():
+            findings.append(Finding(code, "warning", False, image.id, image.original_name, count))
+        if member and image.split == "train" and image.status == "labeled" and not errors:
             train_objects += len(image.boxes)
+
+    similar_pairs, similarity_findings = _similarity_checks(dataset, hashes)
+    findings.extend(similarity_findings)
+    findings.extend(_class_distribution_checks(dataset, included, counts))
 
     for split in ("train", "val"):
         if not counts[split]:
@@ -219,4 +395,4 @@ def review_dataset(dataset: Dataset, data_directory: Path) -> Review:
         findings.append(Finding("train_without_objects", "error", True))
     if not counts["test"]:
         findings.append(Finding("test_split_optional", "info", False))
-    return Review(dataset, included, paths, excluded, findings, counts)
+    return Review(dataset, included, paths, excluded, findings, counts, similar_pairs)

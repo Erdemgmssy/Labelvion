@@ -59,7 +59,12 @@ def dataset_router(data_directory: Path, database_path: Path) -> APIRouter:
     @router.get("/quality")
     def quality(project_id: str) -> dict:
         report = review_dataset(load_dataset(database_path, project_id), data_directory)
-        return {"ready": report.ready, "findings": report.findings}
+        return {
+            "ready": report.ready,
+            "findings": report.findings,
+            "similar_pairs": report.similar_pairs,
+            "summary": report.summary(),
+        }
 
     @router.post("/splits")
     def splits(project_id: str, request: SplitRequest) -> Plan:

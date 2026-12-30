@@ -40,9 +40,38 @@ export interface Finding {
   asset_id: string | null;
   name: string | null;
   count: number;
+  related_asset_id?: string | null;
+  related_name?: string | null;
+  label_id?: string | null;
+  label_name?: string | null;
+  detail?: string | null;
 }
 
-export interface DatasetQuality { ready: boolean; findings: Finding[] }
+export interface SimilarPair {
+  asset_id: string;
+  name: string;
+  split: AssetSplit;
+  related_asset_id: string;
+  related_name: string;
+  related_split: AssetSplit;
+  distance: number;
+  similarity: number;
+  cross_split: boolean;
+}
+
+export interface QualitySummary {
+  similar_pairs: number;
+  cross_split_leaks: number;
+  imbalanced_classes: number;
+  inconsistent_annotations: number;
+}
+
+export interface DatasetQuality {
+  ready: boolean;
+  findings: Finding[];
+  similar_pairs?: SimilarPair[];
+  summary?: QualitySummary;
+}
 
 export interface ExportPreview extends DatasetQuality {
   token: string;

@@ -18,7 +18,7 @@ import yaml
 from openlabel.api.annotations import AssetSplit
 from openlabel.api.errors import ApiError
 from openlabel.api.projects import Project
-from openlabel.imaging.images import checked_dimensions, encode_image, prepare_image
+from openlabel.imaging.images import checked_dimensions, encode_image, perceptual_hash, prepare_image
 from openlabel.importers.archive import MAX_EXPANDED_BYTES, Members, check_directory_size
 from openlabel.importers.formats import ImportBox, ImportDataset, invalid, read_coco, read_yolo
 from openlabel.storage.database import write_transaction
@@ -49,6 +49,7 @@ class PreparedImage:
     width: int
     height: int
     boxes: list[ImportBox]
+    phash: str | None = None
 
 
 @contextmanager
@@ -112,6 +113,7 @@ def prepare_archive(source: BinaryIO, file_format: ImportFormat, staging: Path |
             boxes = [validate_box(box, width, height, file_format) for box in record.boxes]
             # Annotation coordinates use the raster in the archive, before EXIF transforms.
             image, thumbnail = prepare_image(data, suffix, (width, height), orient=False)
+            phash = perceptual_hash(image) if staging is not None else None
             asset_id = uuid4().hex
             filename = f'{asset_id}{suffix}'
             if staging is not None:
@@ -121,7 +123,7 @@ def prepare_archive(source: BinaryIO, file_format: ImportFormat, staging: Path |
                     if stored_bytes > MAX_EXPANDED_BYTES:
                         raise ApiError(413, 'import_limit')
                     (staging / destination).write_bytes(encoded)
-            prepared.append(PreparedImage(asset_id, name, record.split, f'media/{filename}', digest, width, height, boxes))
+            prepared.append(PreparedImage(asset_id, name, record.split, f'media/{filename}', digest, width, height, boxes, phash))
     return dataset, prepared
 
 
@@ -141,10 +143,10 @@ def save_project(connection: sqlite3.Connection, project_id: str, name: str, dat
     connection.executemany('INSERT INTO labels (id, project_id, name, sort_order) VALUES (?, ?, ?, ?)',
                            ((label_ids[label], project_id, label, index) for index, label in enumerate(dataset.labels)))
     connection.executemany(
-        '''INSERT INTO assets (id, project_id, original_name, media_path, content_digest, width, height, status, split, revision)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)''',
+        '''INSERT INTO assets (id, project_id, original_name, media_path, content_digest, width, height, status, split, revision, phash)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)''',
         ((image.id, project_id, image.name, image.media_path, image.digest, image.width, image.height,
-          'labeled' if image.boxes else 'negative', image.split) for image in images),
+          'labeled' if image.boxes else 'negative', image.split, image.phash) for image in images),
     )
     connection.executemany(
         'INSERT INTO annotations (id, project_id, asset_id, label_id, x, y, width, height) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',

@@ -61,6 +61,7 @@ def test_wal_runtime_and_migration_catalog(tmp_path, monkeypatch):
     migrations = tmp_path / "migrations"
     migrations.mkdir()
     monkeypatch.setattr(database, "MIGRATIONS", migrations)
+    monkeypatch.setattr(database, "DATABASE_VERSION", 1)
     path = tmp_path / "catalog.sqlite3"
     with pytest.raises(RuntimeError, match="Missing migration for version 001"):
         database.migrate(path)

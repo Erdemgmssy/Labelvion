@@ -2,7 +2,7 @@ import type { DatasetQuality, DatasetStatistics } from '../../api/dataset';
 import { projectPath } from '../../api/workspace';
 import { RequestError } from '../../app/RequestError';
 import { useQuery } from '../../app/useQuery';
-import { Distribution, Findings, Metrics, SplitDistribution, number } from './Report';
+import { Distribution, Findings, ImageLink, Metrics, PagedRows, SplitDistribution, number } from './Report';
 import type { DatasetProps } from './Report';
 
 export function Statistics({ projectId, text, data }: DatasetProps) {
@@ -41,11 +41,37 @@ export function Quality({ projectId, text, data }: DatasetProps) {
   if (query.error) return <RequestError code={query.error} text={text} retry={query.refresh} />;
   if (!query.data) return <p role="status">{text.loading}</p>;
   const result = query.data;
+  const pairs = result.similar_pairs ?? [];
+  const summary = result.summary;
   return <div className="dataset-layout">
-    <Metrics items={[[data.errors, result.findings.filter((item) => item.severity === 'error').length],
+    <Metrics items={[
+      [data.errors, result.findings.filter((item) => item.severity === 'error').length],
       [data.warnings, result.findings.filter((item) => item.severity === 'warning').length],
-      [data.information, result.findings.filter((item) => item.severity === 'info').length]]} />
+      [data.information, result.findings.filter((item) => item.severity === 'info').length],
+      ...(summary ? [
+        [data.similarPairs, summary.similar_pairs] as const,
+        [data.crossSplitLeaks, summary.cross_split_leaks] as const,
+        [data.imbalancedClasses, summary.imbalanced_classes] as const,
+        [data.inconsistentAnnotations, summary.inconsistent_annotations] as const,
+      ] : []),
+    ]} />
     <p className="muted">{data.qualityHint}</p>
+    {pairs.length > 0 && <section className="panel dataset-panel">
+      <h2>{data.similarImagesHeading} ({number(pairs.length)})</h2>
+      <PagedRows rows={pairs} text={text} data={data}>{(rows) =>
+        <div className="dataset-table-wrap"><table className="dataset-table"><thead><tr>
+          <th scope="col">{data.image}</th><th scope="col">{data.relatedImage}</th>
+          <th scope="col">{data.similarityScore}</th><th scope="col">{data.leakageRisk}</th>
+        </tr></thead><tbody>{rows.map((pair) => <tr key={`${pair.asset_id}:${pair.related_asset_id}`}>
+          <td><ImageLink projectId={projectId} assetId={pair.asset_id} name={pair.name} /> <span className="muted">({text[pair.split]})</span></td>
+          <td><ImageLink projectId={projectId} assetId={pair.related_asset_id} name={pair.related_name} /> <span className="muted">({text[pair.related_split]})</span></td>
+          <td>{pair.similarity.toFixed(1)}%</td>
+          <td><span className={`editor-badge ${pair.cross_split ? 'dataset-severity-error' : 'dataset-severity-info'}`}>
+            {pair.cross_split ? data.crossSplitBadge : data.sameSplitBadge}
+          </span></td>
+        </tr>)}</tbody></table></div>}
+      </PagedRows>
+    </section>}
     <Findings findings={result.findings} projectId={projectId} text={text} data={data} />
   </div>;
 }

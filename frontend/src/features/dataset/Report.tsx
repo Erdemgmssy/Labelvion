@@ -69,10 +69,15 @@ export function Findings({ findings, projectId, text, data }: DatasetProps & { f
       </select></label>
     </div>
     {sorted.length === 0 ? <p className="muted">{data.noFindings}</p> : <PagedRows key={severity} rows={sorted} text={text} data={data}>{(entries) =>
-      <ul className="dataset-findings">{entries.map((item) => <li key={`${item.code}:${item.asset_id ?? '-'}`}>
+      <ul className="dataset-findings">{entries.map((item, index) => <li key={`${item.code}:${item.asset_id ?? '-'}:${item.related_asset_id ?? '-'}:${item.label_id ?? '-'}:${index}`}>
         <span className={`editor-badge dataset-severity-${item.severity}`}>{data[severityText[item.severity]]}</span>
         <div><strong>{issueText(data, item.code)}{item.count > 1 ? ` (${number(item.count)})` : ''}</strong>
-          {item.asset_id && item.name && <ImageLink projectId={projectId} assetId={item.asset_id} name={item.name} />}</div>
+          {(item.asset_id && item.name) && <span className="dataset-finding-links">
+            <ImageLink projectId={projectId} assetId={item.asset_id} name={item.name} />
+            {item.related_asset_id && item.related_name && <> · <ImageLink projectId={projectId} assetId={item.related_asset_id} name={item.related_name} /></>}
+          </span>}
+          {item.label_name && <span className="muted">{data.className}: {item.label_name}{item.detail ? ` (${item.detail})` : ''}</span>}
+          {!item.label_name && item.detail && <span className="muted">{item.detail}</span>}</div>
         {item.blocks_export && <span className="dataset-blocker">{data.blockers}</span>}
       </li>)}</ul>}
     </PagedRows>}

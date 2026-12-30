@@ -8,7 +8,7 @@ from uuid import uuid4
 import cv2
 
 from openlabel.api.errors import ApiError
-from openlabel.imaging.images import checked_dimensions, encode_image, prepare_image
+from openlabel.imaging.images import checked_dimensions, encode_image, perceptual_hash, prepare_image
 from openlabel.storage.database import connect, write_transaction
 
 
@@ -99,6 +99,7 @@ def store_image(root: Path, database_path: Path, project_id: str, name: str, sou
     staging = media_directory(root, "tmp") / f"import-{asset_id}"
     image, thumbnail = prepare_image(data, suffix, dimensions)
     height, width = image.shape[:2]
+    phash = perceptual_hash(image)
     moved: list[Path] = []
     staged_image = staging / "image"
     staged_thumbnail = staging / "thumbnail"
@@ -115,9 +116,9 @@ def store_image(root: Path, database_path: Path, project_id: str, name: str, sou
             moved.append(destination)
         with write_transaction(database_path) as connection:
             inserted = connection.execute(
-                """INSERT INTO assets (id, project_id, original_name, media_path, content_digest, width, height)
-                   VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (project_id, content_digest) DO NOTHING""",
-                (asset_id, project_id, name, relative_path, digest, width, height),
+                """INSERT INTO assets (id, project_id, original_name, media_path, content_digest, width, height, phash)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (project_id, content_digest) DO NOTHING""",
+                (asset_id, project_id, name, relative_path, digest, width, height, phash),
             )
             if not inserted.rowcount:
                 raise ApiError(409, "duplicate_image")

@@ -1,3 +1,4 @@
+from pathlib import Path
 from struct import unpack_from
 
 import cv2
@@ -8,6 +9,7 @@ from openlabel.api.errors import ApiError
 
 MAX_PIXELS = 40_000_000
 THUMBNAIL_EDGE = 320
+PHASH_LENGTH = 16
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 JPEG_FRAMES = {0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF}
 
@@ -76,3 +78,43 @@ def encode_image(image: np.ndarray, suffix: str) -> np.ndarray:
     if not encoded:
         raise ApiError(422, "invalid_image")
     return buffer
+
+
+def _to_grayscale(image: np.ndarray) -> np.ndarray:
+    if image.ndim == 2:
+        return image
+    if image.shape[2] == 4:
+        alpha = image[:, :, 3:4].astype(np.float32) / 255.0
+        composited = image[:, :, :3].astype(np.float32) * alpha + 255.0 * (1.0 - alpha)
+        return cv2.cvtColor(composited.astype(np.uint8), cv2.COLOR_BGR2GRAY)
+    return cv2.cvtColor(image[:, :, :3], cv2.COLOR_BGR2GRAY)
+
+
+def perceptual_hash(image: np.ndarray) -> str:
+    gray = _to_grayscale(image)
+    resized = cv2.resize(gray, (32, 32), interpolation=cv2.INTER_AREA).astype(np.float32)
+    if float(np.std(resized)) < 1.0:
+        bits = max(0, min(64, round(float(np.mean(resized)) / 255.0 * 64)))
+        return f"{(1 << bits) - 1:016x}"
+    dct = cv2.dct(resized)
+    block = dct[:8, :8].flatten()
+    median = float(np.median(block[1:]))
+    value = 1 if block[0] > 32.0 * 127.5 else 0
+    for coeff in block[1:]:
+        value = (value << 1) | (1 if coeff > median else 0)
+    return f"{value:016x}"
+
+
+def perceptual_hash_file(path: Path) -> str | None:
+    try:
+        raw = path.read_bytes()
+        decoded = cv2.imdecode(np.frombuffer(raw, dtype=np.uint8), cv2.IMREAD_UNCHANGED)
+    except (OSError, cv2.error):
+        return None
+    if decoded is None:
+        return None
+    return perceptual_hash(decoded)
+
+
+def hamming_distance(first: str, second: str) -> int:
+    return (int(first, 16) ^ int(second, 16)).bit_count()

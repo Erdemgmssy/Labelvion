@@ -59,7 +59,7 @@ def test_migration_preserves_data_and_enforces_project_boundaries(tmp_path):
 
     database.migrate(path)
     with database.connect(path) as connection:
-        assert connection.execute("PRAGMA user_version").fetchone() == (1,)
+        assert connection.execute("PRAGMA user_version").fetchone() == (database.DATABASE_VERSION,)
         assert connection.execute("PRAGMA journal_mode").fetchone() == ("wal",)
         assert connection.execute("SELECT name FROM projects WHERE id = 'one'").fetchone() == ("Bir",)
 
@@ -68,6 +68,7 @@ def test_invalid_migration_rolls_back_schema_and_version(tmp_path, monkeypatch):
     path = tmp_path / "openlabel.sqlite3"
     (tmp_path / "001_invalid.sql").write_text("CREATE TABLE partial (id INTEGER);\nINVALID SQL;\n", encoding="utf-8")
     monkeypatch.setattr(database, "MIGRATIONS", tmp_path)
+    monkeypatch.setattr(database, "DATABASE_VERSION", 1)
 
     with pytest.raises(sqlite3.OperationalError):
         database.migrate(path)
@@ -79,12 +80,13 @@ def test_invalid_migration_rolls_back_schema_and_version(tmp_path, monkeypatch):
 
 def test_newer_database_is_preserved(tmp_path):
     path = tmp_path / "openlabel.sqlite3"
+    newer = database.DATABASE_VERSION + 1
     with database.connect(path) as connection:
-        connection.execute("PRAGMA user_version = 2")
+        connection.execute(f"PRAGMA user_version = {newer}")
     with pytest.raises(RuntimeError, match="newer"):
         database.migrate(path)
     with database.connect(path) as connection:
-        assert connection.execute("PRAGMA user_version").fetchone() == (2,)
+        assert connection.execute("PRAGMA user_version").fetchone() == (newer,)
 
 
 def test_synthetic_png_round_trip_with_opencv_and_numpy(tmp_path):

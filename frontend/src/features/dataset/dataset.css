@@ -42,6 +42,7 @@
 .dataset-severity-info { color: #315d7c; background: #e2eff7; }
 .dataset-blocker { color: var(--red); font-size: .78rem; font-weight: 650; }
 .dataset-image-link { color: var(--accent); font-size: .83rem; overflow-wrap: anywhere; }
+.dataset-finding-links { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem; font-size: .83rem; }
 @media (max-width: 700px) {
   .dataset-two-column { grid-template-columns: 1fr; }
   .split-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
