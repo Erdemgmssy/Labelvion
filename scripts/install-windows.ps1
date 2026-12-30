@@ -82,7 +82,9 @@ $updateFiles = @(
     'docs\USAGE.tr.md',
     'docs\AI_GUIDE.md',
     'docs\AI_GUIDE.tr.md',
-    'docs\MANUAL_ACCEPTANCE_TEST.tr.md'
+    'docs\MANUAL_ACCEPTANCE_TEST.tr.md',
+    'docs\screenshots\image-editor.png',
+    'docs\screenshots\model-manager.png'
 )
 $allManagedPaths = @($updateFolders) + @($updateFiles) + @('backend\openlabel')
 $statePath = Join-Path $resolvedInstall '.update-state.json'
