@@ -13,6 +13,7 @@ from openlabel.api.errors import error_response, install_error_handlers
 from openlabel.api.health import health_router
 from openlabel.api.media import media_router
 from openlabel.api.projects import projects_router
+from openlabel.api.texts import texts_router
 from openlabel.storage.database import migrate
 from openlabel.storage.media import inspect_media
 
@@ -46,6 +47,7 @@ def create_app(data_directory: Path | None = None, frontend_directory: Path | No
     app.include_router(health_router(database_path))
     app.include_router(projects_router(database_path))
     app.include_router(media_router(data_directory, database_path))
+    app.include_router(texts_router(database_path))
     app.include_router(dataset_router(data_directory, database_path))
     app.include_router(dataset_import_router(data_directory, database_path))
 

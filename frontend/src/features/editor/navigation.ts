@@ -15,10 +15,22 @@ export function readGalleryContext(query: string): GalleryContext {
   };
 }
 
-export function parseProjectRoute(hash: string) {
+export function parseProjectRoute(hash: string): {
+  projectId: string | undefined;
+  assetId: string | undefined;
+  textId?: string;
+  context: GalleryContext;
+} {
   const [path, query = ''] = hash.split('?', 2);
-  const match = /^#\/projects\/([a-f0-9]{32})(?:\/edit\/([a-f0-9]{32}))?$/.exec(path);
-  return { projectId: match?.[1], assetId: match?.[2], context: readGalleryContext(query) };
+  const imageMatch = /^#\/projects\/([a-f0-9]{32})(?:\/edit\/([a-f0-9]{32}))?$/.exec(path);
+  if (imageMatch) {
+    return { projectId: imageMatch[1], assetId: imageMatch[2], context: readGalleryContext(query) };
+  }
+  const textMatch = /^#\/projects\/([a-f0-9]{32})\/text\/([a-f0-9]{32})$/.exec(path);
+  if (textMatch) {
+    return { projectId: textMatch[1], assetId: undefined, textId: textMatch[2], context: readGalleryContext(query) };
+  }
+  return { projectId: undefined, assetId: undefined, context: readGalleryContext(query) };
 }
 
 export function galleryRoute(projectId: string, context: GalleryContext, assetId?: string): string {
@@ -28,4 +40,13 @@ export function galleryRoute(projectId: string, context: GalleryContext, assetId
   if (context.label) params.set('label', context.label);
   if (context.page > 1) params.set('page', String(context.page));
   return `#/projects/${encodeURIComponent(projectId)}${assetId ? `/edit/${encodeURIComponent(assetId)}` : ''}${params.size ? `?${params}` : ''}`;
+}
+
+export function textRoute(projectId: string, context: GalleryContext, textId: string): string {
+  const params = new URLSearchParams();
+  if (context.status) params.set('status', context.status);
+  if (context.split) params.set('split', context.split);
+  if (context.label) params.set('label', context.label);
+  if (context.page > 1) params.set('page', String(context.page));
+  return `#/projects/${encodeURIComponent(projectId)}/text/${encodeURIComponent(textId)}${params.size ? `?${params}` : ''}`;
 }

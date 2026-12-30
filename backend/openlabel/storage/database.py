@@ -5,7 +5,7 @@ import sqlite3
 import re
 
 
-DATABASE_VERSION = 4
+DATABASE_VERSION = 5
 MIGRATIONS = Path(__file__).resolve().parents[1] / "migrations"
 
 

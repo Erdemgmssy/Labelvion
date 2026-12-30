@@ -7,7 +7,7 @@ import sqlite3
 
 from openlabel.api.annotations import MAX_REVISION
 from openlabel.api.errors import ApiError
-from openlabel.api.projects import project_row
+from openlabel.api.projects import is_text_task, project_row
 from openlabel.storage.database import connect, write_transaction
 from openlabel.storage.datasets import SPLITS
 
@@ -51,16 +51,17 @@ def target_counts(total: int, weights: tuple[int, int, int]) -> list[int]:
     return counts
 
 
-def candidates(connection: sqlite3.Connection, project_id: str) -> tuple[list[sqlite3.Row], int]:
-    project_row(connection, project_id)
+def candidates(connection: sqlite3.Connection, project_id: str) -> tuple[str, list[sqlite3.Row], int]:
+    project = project_row(connection, project_id)
+    table = "text_items" if is_text_task(project["task_type"]) else "assets"
     rows = connection.execute(
-        """SELECT id, original_name, status, split, revision FROM assets
+        f"""SELECT id, original_name, status, split, revision FROM {table}
            WHERE project_id = ? AND status IN ('labeled', 'negative') ORDER BY id""", (project_id,),
     ).fetchall()
     excluded = connection.execute(
-        "SELECT count(*) FROM assets WHERE project_id = ? AND status = 'pending'", (project_id,),
+        f"SELECT count(*) FROM {table} WHERE project_id = ? AND status = 'pending'", (project_id,),
     ).fetchone()[0]
-    return rows, excluded
+    return table, rows, excluded
 
 
 def split_token(project_id: str, rows: list[sqlite3.Row], seed: int, weights: tuple[int, int, int]) -> str:
@@ -71,7 +72,7 @@ def split_token(project_id: str, rows: list[sqlite3.Row], seed: int, weights: tu
 def preview_split(database_path: Path, project_id: str, seed: int, weights: tuple[int, int, int]) -> Plan:
     with connect(database_path, read_only=True, named_rows=True) as connection:
         connection.execute("BEGIN")
-        rows, excluded = candidates(connection, project_id)
+        _, rows, excluded = candidates(connection, project_id)
     counts = target_counts(len(rows), weights)
     ordered = sorted(rows, key=lambda row: (
         sha256(f"{ALGORITHM}:{seed}:{row['id']}".encode("utf-8")).digest(), row["id"],
@@ -94,14 +95,14 @@ def apply_split(database_path: Path, project_id: str, seed: int, weights: tuple[
     if plan.token != token:
         raise ApiError(409, "split_preview_changed")
     with write_transaction(database_path) as connection:
-        rows, _ = candidates(connection, project_id)
+        table, rows, _ = candidates(connection, project_id)
         if split_token(project_id, rows, seed, weights) != token:
             raise ApiError(409, "split_preview_changed")
         revisions = {row["id"]: row["revision"] for row in rows}
         if any(revisions[change.id] >= MAX_REVISION for change in plan.changes):
             raise ApiError(409, "revision_limit")
         connection.executemany(
-            "UPDATE assets SET split = ?, revision = revision + 1 WHERE project_id = ? AND id = ?",
+            f"UPDATE {table} SET split = ?, revision = revision + 1 WHERE project_id = ? AND id = ?",
             ((change.next, project_id, change.id) for change in plan.changes),
         )
     return plan

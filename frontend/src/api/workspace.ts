@@ -1,9 +1,15 @@
-export type TaskType = 'object_detection' | 'image_classification';
+export type TaskType = 'object_detection' | 'image_classification' | 'text_classification' | 'span_annotation';
+export type ProjectTemplate = 'sentiment_analysis';
+
+export function isTextTask(taskType: TaskType | string | undefined): boolean {
+  return taskType === 'text_classification' || taskType === 'span_annotation';
+}
 
 export interface Project {
   id: string;
   name: string;
   task_type: TaskType;
+  template?: ProjectTemplate | null;
   created_at: string;
   image_count: number;
   completed_count: number;
@@ -70,6 +76,60 @@ export interface UploadResult {
   name: string;
   asset_id: string | null;
   error: string | null;
+}
+
+export interface TextSpan {
+  id: string;
+  label_id: string;
+  start: number;
+  end: number;
+}
+
+export interface TextItemSummary {
+  id: string;
+  original_name: string;
+  source_row?: number | null;
+  preview: string;
+  char_count: number;
+  status: AssetStatus;
+  split: AssetSplit;
+  revision: number;
+  classification_label_id?: string | null;
+  span_count: number;
+}
+
+export interface TextItemPage {
+  items: TextItemSummary[];
+  page: number;
+  page_size: number;
+  total: number;
+}
+
+export interface TextAnnotationContent {
+  classification_label_id?: string | null;
+  spans: TextSpan[];
+  status: AssetStatus;
+  split: AssetSplit;
+}
+
+export interface TextAnnotationSet extends TextAnnotationContent { base_revision: number }
+
+export interface TextItemDetail extends TextAnnotationContent {
+  id: string;
+  original_name: string;
+  source_row?: number | null;
+  content: string;
+  char_count: number;
+  revision: number;
+}
+
+export interface TextNavigation {
+  items: TextItemSummary[];
+  previous_id: string | null;
+  next_id: string | null;
+  position: number;
+  total: number;
+  outside_filter: boolean;
 }
 
 export class ApiError extends Error {
@@ -179,6 +239,26 @@ export function navigationPath(projectId: string, assetId: string, status: strin
   if (split) query.set('split', split);
   if (label) query.set('label_id', label);
   return `${assetPath(projectId, assetId)}/navigation${query.size ? `?${query}` : ''}`;
+}
+
+export function textQuery(projectId: string, page: number, status: string, split: string, label = ''): string {
+  const query = new URLSearchParams({ page: String(page) });
+  if (status) query.set('status', status);
+  if (split) query.set('split', split);
+  if (label) query.set('label_id', label);
+  return `${projectPath(projectId)}/texts?${query}`;
+}
+
+export function textPath(projectId: string, textId: string): string {
+  return `${projectPath(projectId)}/texts/${encodeURIComponent(textId)}`;
+}
+
+export function textNavigationPath(projectId: string, textId: string, status: string, split: string, label = ''): string {
+  const query = new URLSearchParams();
+  if (status) query.set('status', status);
+  if (split) query.set('split', split);
+  if (label) query.set('label_id', label);
+  return `${textPath(projectId, textId)}/navigation${query.size ? `?${query}` : ''}`;
 }
 
 export function uploadAssets(
