@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
+import type { AiTaskType } from '../api/ai';
 import { assetMedia, assetQuery, errorCode, projectPath, uploadAssets } from '../api/workspace';
-import type { Asset, AssetPage, Label, UploadResult } from '../api/workspace';
+import type { Asset, AssetPage, Label, TaskType, UploadResult } from '../api/workspace';
 import { Dialog } from '../app/Dialog';
 import { RequestError } from '../app/RequestError';
 import { useQuery } from '../app/useQuery';
+import { BatchAiBar } from './ai/BatchAiBar';
 import { errorMessage } from '../locales/messages';
-import type { Messages } from '../locales/messages';
+import type { Locale, Messages } from '../locales/messages';
 import type { EditorMessages } from '../locales/editor';
 import { galleryRoute } from './editor/navigation';
 import type { GalleryContext } from './editor/navigation';
@@ -23,7 +25,10 @@ function ImageState({ src, name, unavailable, lazy }: { src: string; name: strin
     : <img src={src} alt={name} loading={lazy ? 'lazy' : 'eager'} onError={() => setFailed(true)} />;
 }
 
-export function Gallery({ projectId, text, editor, context, splitRevision }: { projectId: string; text: Messages; editor: EditorMessages; context: GalleryContext; splitRevision: number }) {
+export function Gallery({ projectId, taskType = 'object_detection', locale = 'en', text, editor, context, splitRevision }: {
+  projectId: string; taskType?: TaskType; locale?: Locale; text: Messages; editor: EditorMessages; context: GalleryContext; splitRevision: number;
+}) {
+  const aiTasks: AiTaskType[] = taskType === 'image_classification' ? ['image_classification'] : ['object_detection'];
   const [page, setPage] = useState(context.page);
   const [status, setStatus] = useState(context.status);
   const [split, setSplit] = useState(context.split);
@@ -89,6 +94,7 @@ export function Gallery({ projectId, text, editor, context, splitRevision }: { p
           <span className={result.error ? 'error-text' : 'success-text'}>{result.error ? errorMessage(text, result.error) : text.uploaded}</span>
         </li>)}</ul>
       </section>}
+      <BatchAiBar projectId={projectId} allowedTasks={aiTasks} locale={locale} text={text} />
       <div className="gallery-toolbar">
         <h2>{images.data ? text.totalImages(images.data.total) : text.gallery}</h2>
         <div className="filters">

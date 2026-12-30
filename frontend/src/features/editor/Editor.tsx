@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
+import type { AiSuggestion, AiTaskType } from '../../api/ai';
 import { assetMedia, assetPath, navigationPath, projectPath, write } from '../../api/workspace';
 import type { Annotation, AnnotationContent, AssetDetail, AssetNavigation, Label, Project } from '../../api/workspace';
 import { Dialog } from '../../app/Dialog';
 import { RequestError } from '../../app/RequestError';
 import { useQuery } from '../../app/useQuery';
+import { AiAssistPanel } from '../ai/AiAssistPanel';
 import { editorMessages } from '../../locales/editor';
 import type { EditorMessages } from '../../locales/editor';
 import { errorMessage } from '../../locales/messages';
@@ -78,6 +80,10 @@ function EditorSession({ projectId, assetId, context, text, locale, navigationGu
   const [modal, setModal] = useState<'negative' | 'help' | 'conflict' | 'recover' | ''>('');
   const [editWarning, setEditWarning] = useState('');
   const [panelOpen] = useState(() => matchMedia('(min-width: 760px)').matches);
+  const [aiSuggestions, setAiSuggestions] = useState<AiSuggestion[]>([]);
+  const [aiPromptActive, setAiPromptActive] = useState(false);
+  const [promptTrigger, setPromptTrigger] = useState<{ point?: [number, number]; serial: number } | null>(null);
+  const aiAllowedTasks: AiTaskType[] = isClassification ? ['image_classification'] : ['object_detection', 'polygon_segmentation'];
 
   function enqueue(operation: () => Promise<void>) {
     writes.current = writes.current.then(operation).catch(() => { if (mounted.current) setStorageWarning(true); });
@@ -304,9 +310,12 @@ function EditorSession({ projectId, assetId, context, text, locale, navigationGu
             ? <span className="boxes-toggle"><span className="editor-badge badge-labeled">{assignedLabel?.name ?? editor.noClassAssigned}</span></span>
             : <label className="boxes-toggle"><input type="checkbox" checked={visible} onChange={(event) => setVisible(event.target.checked)} />{editor.show}</label>}
           <span className="scale" aria-label={editor.viewScale}>{(zoom < .1 ? +(zoom * 100).toFixed(1) : Math.round(zoom * 100))}%</span></div>
-        <Viewport asset={initial} src={assetMedia(projectId, assetId)} boxes={isClassification ? [] : current.annotations} classes={classes}
+        <Viewport asset={initial} src={assetMedia(projectId, assetId)} boxes={isClassification ? [] : current.annotations}
+          suggestions={isClassification ? [] : aiSuggestions} classes={classes}
           activeLabel={activeClass} selected={selected} tool={isClassification ? 'hand' : tool} space={space} visible={!isClassification && visible} command={command}
           polygonCommand={polygonCommand} cancel={cancel}
+          aiPromptActive={!isClassification && aiPromptActive}
+          onAiPromptPoint={(pt) => setPromptTrigger((prev) => ({ point: pt, serial: (prev?.serial ?? 0) + 1 }))}
           onSelect={setSelected} onEdit={edit} onZoom={setZoom} onDraftCount={setDraftPointCount} text={editor} />
         {!isClassification && tool === 'polygon' && <div className="polygon-bar">
           <span>{draftPointCount > 0 ? editor.verticesCount(draftPointCount) : editor.polygonHint}</span>
@@ -378,6 +387,26 @@ function EditorSession({ projectId, assetId, context, text, locale, navigationGu
           </div>}
         </section>
         </>}
+        <AiAssistPanel
+          projectId={projectId}
+          targetType="asset"
+          targetId={assetId}
+          currentRevision={state.revision}
+          allowedTasks={aiAllowedTasks}
+          classes={classes}
+          locale={locale}
+          text={text}
+          aiPromptActive={aiPromptActive}
+          onToggleAiPrompt={isClassification ? undefined : setAiPromptActive}
+          promptTrigger={promptTrigger}
+          onSuggestionsChange={setAiSuggestions}
+          onApproved={(saved, newRevision) => {
+            const detail = saved as unknown as AssetDetail;
+            restore(contentOf(detail));
+            queue.current?.useServer(newRevision);
+            navigation.refresh();
+          }}
+        />
         <section className="asset-completion">
           <h2>{editor.imageState}</h2>
           <span className={`editor-badge badge-${current.status}`}>{text[current.status]}</span>

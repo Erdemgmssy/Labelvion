@@ -139,7 +139,7 @@ export function ProjectDetail({ id, text, locale, context }: { id: string; text:
         <div hidden={tab !== 'gallery'}>
           {isText
             ? <TextList project={project.data} text={text} locale={locale} context={context} splitRevision={splitRevision} />
-            : <Gallery projectId={id} text={text} editor={editorMessages[locale]} context={context} splitRevision={splitRevision} />}
+            : <Gallery projectId={id} taskType={project.data.task_type} locale={locale} text={text} editor={editorMessages[locale]} context={context} splitRevision={splitRevision} />}
         </div>
         {tab === 'classes' && <Labels projectId={id} text={text} locale={locale} template={project.data.template} />}
         {tab === 'statistics' && <Statistics {...props} />}

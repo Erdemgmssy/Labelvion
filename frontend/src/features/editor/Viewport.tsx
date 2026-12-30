@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
+import type { AiSuggestion } from '../../api/ai';
 import type { Annotation, Asset, Label } from '../../api/workspace';
 import type { EditorMessages } from '../../locales/editor';
 import { labelColor } from './colors';
@@ -52,11 +53,13 @@ function svgPoints(points: [number, number][] | Point[]): string {
   return points.map((pt) => Array.isArray(pt) ? `${pt[0]},${pt[1]}` : `${pt.x},${pt.y}`).join(' ');
 }
 
-export function Viewport({ asset, src, boxes, classes, activeLabel, selected, tool, space, visible, command, polygonCommand, cancel,
+export function Viewport({ asset, src, boxes, suggestions = [], classes, activeLabel, selected, tool, space, visible, command, polygonCommand, cancel,
+  aiPromptActive = false, onAiPromptPoint,
   onSelect, onEdit, onZoom, onDraftCount, text }: {
-  asset: Asset; src: string; boxes: Annotation[]; classes: Label[]; activeLabel: string;
+  asset: Asset; src: string; boxes: Annotation[]; suggestions?: AiSuggestion[]; classes: Label[]; activeLabel: string;
   selected: string; tool: Tool; space: boolean; visible: boolean; command: ViewCommand;
   polygonCommand?: PolygonCommand; cancel: number;
+  aiPromptActive?: boolean; onAiPromptPoint?: (point: [number, number]) => void;
   onSelect: (id: string) => void; onEdit: (box: Annotation) => void; onZoom: (scale: number) => void;
   onDraftCount?: (count: number) => void; text: EditorMessages;
 }) {
@@ -190,6 +193,10 @@ export function Viewport({ asset, src, boxes, classes, activeLabel, selected, to
     if (tool === 'hand' || space) {
       fitting.current = false;
       gesture.current = { type: 'pan', pointer: event.pointerId, start: screen, view: viewRef.current };
+    } else if (aiPromptActive && onAiPromptPoint && inside(point, bounds)) {
+      event.preventDefault();
+      onAiPromptPoint([clamp(point.x, 0, bounds.width), clamp(point.y, 0, bounds.height)]);
+      return;
     } else if (tool === 'draw' && activeLabel && inside(point, bounds)) {
       gesture.current = { type: 'draw', pointer: event.pointerId, start: point, label: activeLabel };
     } else if (tool === 'polygon' && activeLabel && inside(point, bounds)) {
@@ -332,6 +339,31 @@ export function Viewport({ asset, src, boxes, classes, activeLabel, selected, to
                 data-box={box.id} data-handle={handle} x={box.x + x * box.width - gripSize / 2} y={box.y + y * box.height - gripSize / 2}
                 width={gripSize} height={gripSize} fill={color} stroke="#142a24" strokeWidth="1" vectorEffect="non-scaling-stroke" />)}
             </g>;
+          })}
+          {visible && suggestions.map((sug) => {
+            const p = sug.payload;
+            const labelName = sug.mapped_label_id ? (labels.get(sug.mapped_label_id)?.name ?? sug.suggested_label) : sug.suggested_label;
+            const badge = `AI · ${labelName} ${Math.round(sug.confidence * 100)}%`;
+            const pts = Array.isArray(p.points) ? (p.points as [number, number][]) : null;
+            if (pts && pts.length >= 3) {
+              const sx = typeof p.x === 'number' ? p.x : pts[0][0];
+              const sy = typeof p.y === 'number' ? p.y : pts[0][1];
+              return <g key={`ai-${sug.id}`} pointerEvents="none">
+                <polygon points={svgPoints(pts)} fill="#3ea882" fillOpacity=".14" stroke="#3ea882"
+                  strokeWidth={2.4} strokeDasharray="6 4" vectorEffect="non-scaling-stroke" />
+                <text x={sx + 3 / view.scale} y={sy > fontSize * 1.4 ? sy - 4 / view.scale : sy + fontSize * 1.2}
+                  fill="#9ce2be" stroke="#101814" strokeWidth={3 / view.scale} paintOrder="stroke" fontSize={fontSize}>{badge}</text>
+              </g>;
+            }
+            if (typeof p.x === 'number' && typeof p.y === 'number' && typeof p.width === 'number' && typeof p.height === 'number') {
+              return <g key={`ai-${sug.id}`} pointerEvents="none">
+                <rect x={p.x} y={p.y} width={p.width} height={p.height} fill="#3ea882" fillOpacity=".1"
+                  stroke="#3ea882" strokeWidth={2.4} strokeDasharray="6 4" vectorEffect="non-scaling-stroke" />
+                <text x={p.x + 3 / view.scale} y={p.y > fontSize * 1.4 ? p.y - 4 / view.scale : p.y + fontSize * 1.2}
+                  fill="#9ce2be" stroke="#101814" strokeWidth={3 / view.scale} paintOrder="stroke" fontSize={fontSize}>{badge}</text>
+              </g>;
+            }
+            return null;
           })}
           {draftPoints.length > 0 && <g pointerEvents="none">
             {draftPoints.length >= 3 && <polygon points={svgPoints(draftPoints)} fill={activeColor} fillOpacity=".15" stroke="none" />}
