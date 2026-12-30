@@ -1,0 +1,15 @@
+# Optional local AI runtime dependencies for Windows x64 (Python 3.13)
+# OpenLabel runs without these packages when AI auto-labeling is unused.
+# Install with: pip install --only-binary=:all: -r backend/requirements/ai-windows-x64.txt
+filelock==4.7.0
+flatbuffers==26.12.11
+fsspec==2026.9.0
+hf-xet==1.8.2
+httpcore2==2.18.4
+httpx2==2.18.4
+huggingface-hub==2.8.0
+onnxruntime==1.32.0
+protobuf==7.37.1
+tokenizers==1.0.1
+tqdm==4.70.2
+truststore==0.10.5

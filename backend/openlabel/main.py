@@ -7,6 +7,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from openlabel.api.ai import ai_router, create_ai_services
 from openlabel.api.dataset import dataset_router
 from openlabel.api.dataset_import import dataset_import_router
 from openlabel.api.errors import error_response, install_error_handlers
@@ -18,20 +19,30 @@ from openlabel.storage.database import migrate
 from openlabel.storage.media import inspect_media
 
 
-def create_app(data_directory: Path | None = None, frontend_directory: Path | None = None) -> FastAPI:
+def create_app(
+    data_directory: Path | None = None,
+    frontend_directory: Path | None = None,
+    models_directory: Path | None = None,
+) -> FastAPI:
     if data_directory is None:
         default_directory = Path(os.getenv("LOCALAPPDATA") or Path.home()) / "OpenLabel" / "data"
         data_directory = Path(os.getenv("OPENLABEL_DATA_DIR") or default_directory)
     data_directory = data_directory.resolve()
     database_path = data_directory / "openlabel.sqlite3"
+    ai_services = create_ai_services(data_directory, database_path, models_directory=models_directory)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         migrate(database_path)
         inspect_media(data_directory, database_path)
-        yield
+        try:
+            yield
+        finally:
+            ai_services["jobs"].shutdown()
+            ai_services["cache"].unload_all()
 
     app = FastAPI(title="OpenLabel", lifespan=lifespan, docs_url=None, redoc_url=None)
+    app.state.ai_services = ai_services
 
     @app.middleware("http")
     async def verify_write_origin(request: Request, next_handler):
@@ -50,6 +61,7 @@ def create_app(data_directory: Path | None = None, frontend_directory: Path | No
     app.include_router(texts_router(database_path))
     app.include_router(dataset_router(data_directory, database_path))
     app.include_router(dataset_import_router(data_directory, database_path))
+    app.include_router(ai_router(data_directory, database_path, ai_services))
 
     if frontend_directory is None:
         frontend_directory = Path(__file__).resolve().parents[2] / "frontend" / "dist"

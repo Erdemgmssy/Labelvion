@@ -1,0 +1,540 @@
+from collections.abc import Callable
+from hashlib import sha256
+import json
+import logging
+import os
+from pathlib import Path
+import shutil
+import threading
+from typing import Any
+from urllib.parse import urlparse
+from urllib.request import Request, urlopen
+
+from pydantic import ValidationError
+
+from openlabel.ai.adapters import AdapterRegistry
+from openlabel.ai.catalog import CATALOG_BY_ID, catalog_manifests
+from openlabel.ai.manifest import (
+    MANIFEST_SCHEMA_VERSION,
+    AiTaskType,
+    ModelFileSpec,
+    ModelManifest,
+    safe_relative_filename,
+)
+from openlabel.ai.runtime import ModelSessionCache
+from openlabel.ai.security import (
+    MAX_CONFIG_BYTES,
+    MAX_CUSTOM_ONNX_BYTES,
+    MAX_TOKENIZER_BYTES,
+    ensure_contained,
+    inspect_onnx_bytes,
+    validate_upload_filename,
+)
+from openlabel.api.errors import ApiError
+from openlabel.storage.database import connect, write_transaction
+
+
+logger = logging.getLogger("uvicorn.error")
+DOWNLOAD_CHUNK_BYTES = 256 * 1024
+ALLOWED_DOWNLOAD_HOSTS = frozenset({"huggingface.co", "cdn-lfs.huggingface.co", "cdn-lfs-us-1.huggingface.co", "127.0.0.1", "localhost"})
+
+
+def default_models_directory(data_directory: Path) -> Path:
+    env_dir = os.getenv("OPENLABEL_MODELS_DIR")
+    if env_dir:
+        return Path(env_dir).resolve()
+    return (data_directory.resolve().parent / "models").resolve()
+
+
+class ModelManager:
+    def __init__(
+        self,
+        database_path: Path,
+        models_directory: Path,
+        cache: ModelSessionCache,
+        registry: AdapterRegistry,
+    ) -> None:
+        self.database_path = database_path
+        self.models_directory = models_directory.resolve()
+        self.cache = cache
+        self.registry = registry
+
+    def ensure_directory(self) -> Path:
+        self.models_directory.mkdir(parents=True, exist_ok=True)
+        return self.models_directory
+
+    def get_settings(self) -> dict[str, Any]:
+        with connect(self.database_path, read_only=True, named_rows=True) as connection:
+            row = connection.execute("SELECT preferred_device, max_loaded_models, updated_at FROM ai_settings WHERE id = 1").fetchone()
+        if row is None:
+            return {"preferred_device": "auto", "max_loaded_models": 1, "updated_at": None}
+        return dict(row)
+
+    def update_settings(self, *, preferred_device: str | None = None, max_loaded_models: int | None = None) -> dict[str, Any]:
+        current = self.get_settings()
+        device = preferred_device if preferred_device is not None else current["preferred_device"]
+        limit = max_loaded_models if max_loaded_models is not None else current["max_loaded_models"]
+        if device not in {"auto", "cpu", "directml", "cuda"}:
+            raise ApiError(422, "invalid_device_preference")
+        if not isinstance(limit, int) or not (1 <= limit <= 4):
+            raise ApiError(422, "invalid_request")
+        with write_transaction(self.database_path) as connection:
+            connection.execute(
+                """UPDATE ai_settings
+                   SET preferred_device = ?, max_loaded_models = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+                   WHERE id = 1""",
+                (device, limit),
+            )
+        self.cache.set_max_loaded(limit)
+        if preferred_device is not None and preferred_device != current["preferred_device"]:
+            self.cache.unload_all()
+        return self.get_settings()
+
+    def _installed_rows(self) -> dict[str, dict[str, Any]]:
+        with connect(self.database_path, read_only=True, named_rows=True) as connection:
+            rows = connection.execute("SELECT * FROM ai_models ORDER BY installed_at DESC, id").fetchall()
+            return {row["id"]: dict(row) for row in rows}
+
+    def list_models(self, task_type: str | None = None) -> list[dict[str, Any]]:
+        """Return merged catalog + custom models completely offline."""
+        installed = self._installed_rows()
+        loaded = set(self.cache.loaded_model_ids())
+        items: list[dict[str, Any]] = []
+        seen: set[str] = set()
+
+        for manifest in catalog_manifests():
+            if task_type is not None and task_type not in manifest.effective_tasks():
+                continue
+            seen.add(manifest.id)
+            row = installed.get(manifest.id)
+            installed_ok = row is not None and Path(row["installed_dir"]).is_dir()
+            update_available = bool(row is not None and row["version"] != manifest.version)
+            items.append(self._serialize_entry(manifest, "catalog", row if installed_ok else None, loaded, update_available))
+
+        for model_id, row in installed.items():
+            if model_id in seen:
+                continue
+            try:
+                manifest = ModelManifest.model_validate_json(row["manifest_json"])
+            except ValidationError:
+                continue
+            if task_type is not None and task_type not in manifest.effective_tasks():
+                continue
+            installed_ok = Path(row["installed_dir"]).is_dir()
+            items.append(self._serialize_entry(manifest, row["source"], row if installed_ok else None, loaded, False))
+
+        return items
+
+    def _serialize_entry(
+        self,
+        manifest: ModelManifest,
+        source: str,
+        row: dict[str, Any] | None,
+        loaded: set[str],
+        update_available: bool,
+    ) -> dict[str, Any]:
+        return {
+            "id": manifest.id,
+            "source": source,
+            "name": manifest.name,
+            "version": row["version"] if row else manifest.version,
+            "catalog_version": manifest.version,
+            "description_en": manifest.description_en,
+            "description_tr": manifest.description_tr,
+            "task_type": manifest.task_type,
+            "supported_tasks": manifest.effective_tasks(),
+            "adapter": manifest.adapter,
+            "license": manifest.license,
+            "weight_license": manifest.weight_license or manifest.license,
+            "commercial_use": manifest.commercial_use,
+            "model_source": manifest.source,
+            "upstream_repo": manifest.upstream_repo,
+            "revision": manifest.revision,
+            "languages": manifest.languages,
+            "classes": manifest.classes,
+            "fixed_classes": manifest.fixed_classes,
+            "prompt_modes": manifest.prompt_modes,
+            "size_bytes": row["size_bytes"] if row else manifest.total_size_bytes(),
+            "hardware": manifest.hardware.model_dump(),
+            "default_threshold": manifest.postprocessing.confidence_threshold,
+            "installed": row is not None,
+            "enabled": bool(row["enabled"]) if row else False,
+            "is_default": bool(row["is_default"]) if row else False,
+            "loaded": manifest.id in loaded,
+            "installed_at": row["installed_at"] if row else None,
+            "update_available": update_available,
+            "manifest": manifest.model_dump(),
+        }
+
+    def get_model(self, model_id: str) -> dict[str, Any]:
+        for item in self.list_models():
+            if item["id"] == model_id:
+                return item
+        raise ApiError(404, "model_not_found")
+
+    def get_installed_model(self, model_id: str) -> tuple[ModelManifest, Path, dict[str, Any]]:
+        with connect(self.database_path, read_only=True, named_rows=True) as connection:
+            row = connection.execute("SELECT * FROM ai_models WHERE id = ?", (model_id,)).fetchone()
+        if row is None:
+            raise ApiError(404, "model_not_installed")
+        data = dict(row)
+        model_dir = ensure_contained(self.ensure_directory(), Path(data["installed_dir"]))
+        if not model_dir.is_dir():
+            raise ApiError(404, "model_files_missing")
+        manifest = ModelManifest.model_validate_json(data["manifest_json"])
+        return manifest, model_dir, data
+
+    def resolve_default_model_id(self, task_type: AiTaskType) -> str | None:
+        with connect(self.database_path, read_only=True, named_rows=True) as connection:
+            rows = connection.execute(
+                "SELECT id, manifest_json, is_default, task_type FROM ai_models WHERE enabled = 1 ORDER BY is_default DESC, installed_at DESC"
+            ).fetchall()
+        for row in rows:
+            try:
+                manifest = ModelManifest.model_validate_json(row["manifest_json"])
+            except ValidationError:
+                continue
+            if row["is_default"] and task_type in manifest.effective_tasks():
+                return row["id"]
+        for row in rows:
+            try:
+                manifest = ModelManifest.model_validate_json(row["manifest_json"])
+            except ValidationError:
+                continue
+            if task_type in manifest.effective_tasks():
+                return row["id"]
+        return None
+
+    def resolve_model_paths(self, manifest: ModelManifest, model_dir: Path) -> tuple[dict[str, Path], Path | None, dict[str, Any]]:
+        onnx_paths: dict[str, Path] = {}
+        tokenizer_path: Path | None = None
+        config_data: dict[str, Any] = {}
+        for spec in manifest.files:
+            file_path = ensure_contained(model_dir, model_dir / spec.filename)
+            if not file_path.is_file():
+                raise ApiError(404, "model_files_missing")
+            if spec.role in {"model", "encoder", "decoder"}:
+                onnx_paths[spec.role] = file_path
+            elif spec.role == "tokenizer":
+                tokenizer_path = file_path
+            elif spec.role == "config":
+                try:
+                    config_data = json.loads(file_path.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    config_data = {}
+        if not onnx_paths:
+            raise ApiError(422, "model_files_missing")
+        return onnx_paths, tokenizer_path, config_data
+
+    def _validate_download_url(self, url: str) -> None:
+        parsed = urlparse(url)
+        host = (parsed.hostname or "").lower()
+        if parsed.scheme == "https" and host in ALLOWED_DOWNLOAD_HOSTS:
+            return
+        if parsed.scheme == "http" and host in {"127.0.0.1", "localhost"}:
+            return
+        raise ApiError(400, "disallowed_model_url")
+
+    def download_catalog_model(
+        self,
+        model_id: str,
+        *,
+        confirmed: bool,
+        cancel_event: threading.Event | None = None,
+        on_progress: Callable[[int, int], None] | None = None,
+        catalog_override: ModelManifest | None = None,
+    ) -> dict[str, Any]:
+        if not confirmed:
+            raise ApiError(400, "download_confirmation_required")
+        manifest = catalog_override or CATALOG_BY_ID.get(model_id)
+        if manifest is None:
+            raise ApiError(404, "model_not_found")
+
+        root = self.ensure_directory()
+        staging_dir = ensure_contained(root, root / f".staging-{manifest.id}")
+        final_dir = ensure_contained(root, root / manifest.id)
+        if staging_dir.exists():
+            shutil.rmtree(staging_dir, ignore_errors=True)
+        staging_dir.mkdir(parents=True, exist_ok=True)
+
+        total_bytes = max(1, manifest.total_size_bytes())
+        downloaded_bytes = 0
+        try:
+            for spec in manifest.files:
+                if cancel_event and cancel_event.is_set():
+                    raise RuntimeError("download_cancelled")
+                if not spec.url:
+                    raise ApiError(422, "model_download_url_missing")
+                self._validate_download_url(spec.url)
+                dest = ensure_contained(staging_dir, staging_dir / spec.filename)
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                part = dest.with_name(dest.name + ".part")
+                hasher = sha256()
+                req = Request(spec.url, headers={"User-Agent": "OpenLabel/1.0 (local-model-manager)"})
+                with urlopen(req, timeout=60) as response, part.open("wb") as out:
+                    while True:
+                        if cancel_event and cancel_event.is_set():
+                            raise RuntimeError("download_cancelled")
+                        chunk = response.read(DOWNLOAD_CHUNK_BYTES)
+                        if not chunk:
+                            break
+                        out.write(chunk)
+                        hasher.update(chunk)
+                        downloaded_bytes += len(chunk)
+                        if on_progress:
+                            on_progress(downloaded_bytes, total_bytes)
+                actual_digest = hasher.hexdigest()
+                if spec.sha256 and actual_digest != spec.sha256.lower():
+                    raise ApiError(422, "model_checksum_mismatch")
+                part.replace(dest)
+
+            manifest_file = ensure_contained(staging_dir, staging_dir / "manifest.json")
+            manifest_file.write_text(manifest.model_dump_json(indent=2), encoding="utf-8")
+
+            self.cache.unload(manifest.id)
+            if final_dir.exists():
+                shutil.rmtree(final_dir)
+            staging_dir.replace(final_dir)
+
+            actual_size = sum((final_dir / spec.filename).stat().st_size for spec in manifest.files)
+            self._upsert_installed_model(manifest, "catalog", final_dir, actual_size)
+            return self.get_model(manifest.id)
+        except Exception:
+            shutil.rmtree(staging_dir, ignore_errors=True)
+            raise
+
+    def _upsert_installed_model(self, manifest: ModelManifest, source: str, model_dir: Path, size_bytes: int) -> None:
+        with write_transaction(self.database_path) as connection:
+            has_default = connection.execute(
+                "SELECT 1 FROM ai_models WHERE task_type = ? AND is_default = 1 LIMIT 1",
+                (manifest.task_type,),
+            ).fetchone()
+            is_default = 0 if has_default is not None else 1
+            connection.execute(
+                """INSERT INTO ai_models
+                   (id, source, name, version, task_type, adapter, enabled, is_default, manifest_json, installed_dir, size_bytes, license)
+                   VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)
+                   ON CONFLICT(id) DO UPDATE SET
+                     name = excluded.name,
+                     version = excluded.version,
+                     task_type = excluded.task_type,
+                     adapter = excluded.adapter,
+                     manifest_json = excluded.manifest_json,
+                     installed_dir = excluded.installed_dir,
+                     size_bytes = excluded.size_bytes,
+                     license = excluded.license,
+                     installed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')""",
+                (
+                    manifest.id,
+                    source,
+                    manifest.name,
+                    manifest.version,
+                    manifest.task_type,
+                    manifest.adapter,
+                    is_default,
+                    manifest.model_dump_json(),
+                    str(model_dir),
+                    size_bytes,
+                    manifest.license,
+                ),
+            )
+
+    def set_enabled(self, model_id: str, enabled: bool) -> dict[str, Any]:
+        with write_transaction(self.database_path) as connection:
+            row = connection.execute("SELECT id FROM ai_models WHERE id = ?", (model_id,)).fetchone()
+            if row is None:
+                raise ApiError(404, "model_not_installed")
+            connection.execute("UPDATE ai_models SET enabled = ? WHERE id = ?", (1 if enabled else 0, model_id))
+        if not enabled:
+            self.cache.unload(model_id)
+        return self.get_model(model_id)
+
+    def set_default(self, model_id: str) -> dict[str, Any]:
+        with write_transaction(self.database_path) as connection:
+            row = connection.execute("SELECT id, task_type FROM ai_models WHERE id = ?", (model_id,)).fetchone()
+            if row is None:
+                raise ApiError(404, "model_not_installed")
+            connection.execute("UPDATE ai_models SET is_default = 0 WHERE task_type = ?", (row["task_type"],))
+            connection.execute("UPDATE ai_models SET is_default = 1, enabled = 1 WHERE id = ?", (model_id,))
+        return self.get_model(model_id)
+
+    def delete_model(self, model_id: str) -> dict[str, Any]:
+        self.cache.unload(model_id)
+        with write_transaction(self.database_path) as connection:
+            row = connection.execute("SELECT installed_dir FROM ai_models WHERE id = ?", (model_id,)).fetchone()
+            if row is None:
+                raise ApiError(404, "model_not_installed")
+            installed_dir = Path(row["installed_dir"])
+            connection.execute("DELETE FROM ai_models WHERE id = ?", (model_id,))
+        root = self.ensure_directory()
+        try:
+            contained = ensure_contained(root, installed_dir)
+            if contained.is_dir():
+                shutil.rmtree(contained)
+        except ApiError:
+            logger.warning("Skipped deleting model directory outside managed models root.")
+        return {"deleted": model_id}
+
+    def export_manifest(self, model_id: str) -> dict[str, Any]:
+        entry = self.get_model(model_id)
+        return entry["manifest"]
+
+    def import_custom_model(
+        self,
+        *,
+        manifest_data: dict[str, Any],
+        model_filename: str,
+        model_bytes: bytes,
+        tokenizer_filename: str | None = None,
+        tokenizer_bytes: bytes | None = None,
+        config_filename: str | None = None,
+        config_bytes: bytes | None = None,
+    ) -> dict[str, Any]:
+        """Validate security, adapter compatibility, and test inference before registering a custom ONNX model."""
+        if len(model_bytes) > MAX_CUSTOM_ONNX_BYTES:
+            raise ApiError(413, "model_file_too_large")
+        clean_model_name = validate_upload_filename(model_filename, frozenset({".onnx"}))
+        # Strict security validation: valid ONNX protobuf, standard ops only, NO external data references
+        inspect_onnx_bytes(model_bytes, allow_external_data=False)
+
+        files: list[ModelFileSpec] = [
+            ModelFileSpec(
+                filename=safe_relative_filename(clean_model_name),
+                role="model",
+                size_bytes=len(model_bytes),
+                sha256=sha256(model_bytes).hexdigest(),
+            )
+        ]
+
+        clean_tok_name: str | None = None
+        if tokenizer_bytes is not None and tokenizer_filename:
+            if len(tokenizer_bytes) > MAX_TOKENIZER_BYTES:
+                raise ApiError(413, "model_file_too_large")
+            clean_tok_name = validate_upload_filename(tokenizer_filename, frozenset({".json"}))
+            try:
+                json.loads(tokenizer_bytes.decode("utf-8"))
+            except (UnicodeDecodeError, ValueError) as error:
+                raise ApiError(422, "invalid_tokenizer_file") from error
+            files.append(
+                ModelFileSpec(
+                    filename=safe_relative_filename(clean_tok_name),
+                    role="tokenizer",
+                    size_bytes=len(tokenizer_bytes),
+                    sha256=sha256(tokenizer_bytes).hexdigest(),
+                )
+            )
+
+        clean_cfg_name: str | None = None
+        parsed_cfg: dict[str, Any] = {}
+        if config_bytes is not None and config_filename:
+            if len(config_bytes) > MAX_CONFIG_BYTES:
+                raise ApiError(413, "model_file_too_large")
+            clean_cfg_name = validate_upload_filename(config_filename, frozenset({".json"}))
+            try:
+                parsed_cfg = json.loads(config_bytes.decode("utf-8"))
+                if not isinstance(parsed_cfg, dict):
+                    raise ValueError("Config JSON must be an object.")
+            except (UnicodeDecodeError, ValueError) as error:
+                raise ApiError(422, "invalid_config_file") from error
+            files.append(
+                ModelFileSpec(
+                    filename=safe_relative_filename(clean_cfg_name),
+                    role="config",
+                    size_bytes=len(config_bytes),
+                    sha256=sha256(config_bytes).hexdigest(),
+                )
+            )
+
+        payload = dict(manifest_data)
+        payload.setdefault("schema_version", MANIFEST_SCHEMA_VERSION)
+        payload.setdefault("source", "local-custom-onnx")
+        payload.setdefault("license", "Custom / User-provided")
+        payload["files"] = [spec.model_dump() for spec in files]
+        try:
+            manifest = ModelManifest.model_validate(payload)
+        except ValidationError as error:
+            raise ApiError(422, "invalid_model_manifest") from error
+
+        if manifest.id in CATALOG_BY_ID:
+            raise ApiError(409, "model_id_reserved")
+
+        adapter = self.registry.get(manifest.adapter)
+        if adapter is None:
+            raise ApiError(422, "unknown_model_adapter")
+        if not adapter.supports_task(manifest.task_type):
+            raise ApiError(422, "adapter_task_mismatch")
+        if adapter.requires_tokenizer and clean_tok_name is None:
+            raise ApiError(422, "tokenizer_required")
+
+        root = self.ensure_directory()
+        staging_dir = ensure_contained(root, root / f".staging-custom-{manifest.id}")
+        final_dir = ensure_contained(root, root / manifest.id)
+        if staging_dir.exists():
+            shutil.rmtree(staging_dir, ignore_errors=True)
+        staging_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            model_path = ensure_contained(staging_dir, staging_dir / clean_model_name)
+            model_path.write_bytes(model_bytes)
+            tok_path: Path | None = None
+            if clean_tok_name and tokenizer_bytes is not None:
+                tok_path = ensure_contained(staging_dir, staging_dir / clean_tok_name)
+                tok_path.write_bytes(tokenizer_bytes)
+            if clean_cfg_name and config_bytes is not None:
+                cfg_path = ensure_contained(staging_dir, staging_dir / clean_cfg_name)
+                cfg_path.write_bytes(config_bytes)
+
+            # Controlled test inference in an isolated temporary cache before committing
+            temp_cache = ModelSessionCache(max_loaded=1)
+            settings = self.get_settings()
+            try:
+                bundle = temp_cache.load(
+                    f"validate-{manifest.id}",
+                    {"model": model_path},
+                    tokenizer_path=tok_path,
+                    config_data=parsed_cfg,
+                    preferred_device=settings["preferred_device"],
+                )
+                validation = adapter.validate_and_test(manifest, bundle)
+            except RuntimeError as error:
+                if str(error) in {"ai_runtime_unavailable", "tokenizers_unavailable"}:
+                    raise ApiError(503, str(error)) from error
+                raise ApiError(422, "invalid_onnx_file") from error
+            except Exception as error:
+                raise ApiError(422, "invalid_onnx_file") from error
+            finally:
+                temp_cache.unload_all()
+
+            if not validation.valid:
+                raise ApiError(422, validation.error_code or "incompatible_model_io")
+
+            manifest = manifest.model_copy(
+                update={
+                    "tensors": {
+                        "inputs": [item["name"] for item in validation.inputs],
+                        "outputs": [item["name"] for item in validation.outputs],
+                    }
+                }
+            )
+            manifest_file = ensure_contained(staging_dir, staging_dir / "manifest.json")
+            manifest_file.write_text(manifest.model_dump_json(indent=2), encoding="utf-8")
+
+            self.cache.unload(manifest.id)
+            if final_dir.exists():
+                shutil.rmtree(final_dir)
+            staging_dir.replace(final_dir)
+            total_size = sum(spec.size_bytes for spec in manifest.files)
+            self._upsert_installed_model(manifest, "custom", final_dir, total_size)
+            return {
+                "model": self.get_model(manifest.id),
+                "validation": {
+                    "valid": validation.valid,
+                    "inputs": validation.inputs,
+                    "outputs": validation.outputs,
+                    "provider": validation.provider,
+                    "latency_ms": validation.latency_ms,
+                    "sample_count": validation.sample_count,
+                },
+            }
+        except Exception:
+            shutil.rmtree(staging_dir, ignore_errors=True)
+            raise
