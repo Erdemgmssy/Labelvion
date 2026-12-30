@@ -1,11 +1,13 @@
 @echo off
 setlocal
 set "ROOT=%~dp0"
+set "INSTALL_ARGS=%*"
+if "%~1"=="" set "INSTALL_ARGS=-CreateShortcut"
 where pwsh.exe >nul 2>nul
 if %ERRORLEVEL%==0 (
-  pwsh.exe -NoProfile -ExecutionPolicy Bypass -File "%ROOT%scripts\install-windows.ps1" %*
+  pwsh.exe -NoProfile -ExecutionPolicy Bypass -File "%ROOT%scripts\install-windows.ps1" %INSTALL_ARGS%
 ) else (
-  powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%ROOT%scripts\install-windows.ps1" %*
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%ROOT%scripts\install-windows.ps1" %INSTALL_ARGS%
 )
 if not %ERRORLEVEL%==0 (
   echo.

@@ -552,6 +552,8 @@ function Invoke-Install {
                 $desktopShortcut.Save()
                 Write-Output "Desktop shortcut created at $(Join-Path $desktopDir 'Labelvion.lnk')"
             }
+        } else {
+            Write-Output 'Shortcuts were not created or modified because -CreateShortcut was not specified.'
         }
 
         if ($isSeparateInstall) {
