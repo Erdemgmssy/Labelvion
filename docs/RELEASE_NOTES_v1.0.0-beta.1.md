@@ -1,27 +1,29 @@
-# Labelvion v1.0.0-beta.1 Release Notes (Beta Pre-release)
+# Labelvion v1.0.0-beta.1
 
-Labelvion is a free, MIT-licensed, offline-first dataset annotation platform built for Windows (x64) with zero paid APIs, cloud accounts, telemetry, Docker, or WSL requirements.
+Labelvion is an MIT-licensed Windows x64 application for annotating image and text datasets on a local workstation. This is a beta pre-release.
 
-## Highlights
+## What’s included
 
-- **Image Annotation:** Bounding box Object Detection (`B`), multi-vertex Polygon Segmentation (`P`), and Image Classification (`1`–`9`), backed by precision SVG zoom/pan, 55-step Undo/Redo, revision-checked autosave (`409 Conflict`), and IndexedDB draft recovery.
-- **Text Annotation:** Text Classification, built-in Sentiment Analysis template (`Positive` / `Negative` / `Neutral` with Turkish display labels), and Span Annotation (NER) using exact 0-based Unicode code-point `[start, end)` offsets across Python and JavaScript.
-- **Quality Control, Splitting & Exports:** 64-bit pHash near-duplicate image checks, text n-gram similarity, cross-split leakage alerts, class imbalance reports, deterministic seed-based Train/Val/Test splitting, YOLO/COCO Detection & Segmentation, ImageFolder/CSV Classification, formula-injection-safe Text CSV, and versioned Labelvion JSON v1.0 exports.
-- **Optional Local AI Auto-Labeling (ONNX Runtime):**
-  - Modular ONNX Runtime architecture with a bilingual Model Manager (`#/models`), 7 verified open-license ready-catalog models (`RT-DETR`, `MobileSAM`, `SAM 2.1`, `MobileNetV3`, `Multilingual MiniLM XNLI`, `mBERT NER`, `Multilingual Sentiment`), consent-gated SHA-256 downloads, and custom ONNX import with security validation.
-  - Human-in-the-loop suggestion review: unapproved suggestions stay isolated from saved annotations and exports until explicitly approved, and stale-revision suggestions are blocked (`409 suggestion_stale`).
-  - Mandatory CPU support plus optional Windows DirectML GPU acceleration (verified up to 32× faster on RT-DETR and 7.4× faster on MobileSAM on an NVIDIA GeForce RTX 4050 Laptop GPU) with automatic safe fallback to CPU.
-- **Bilingual & Accessible UI:** Full Turkish and English localization, persistent Light and Dark themes, keyboard shortcuts, and double-click Windows install/start/stop/`Install-AI-Runtime.cmd` scripts (with Desktop/Start Menu shortcuts and automatic launcher delegation to the installed app) compatible with Windows PowerShell 5.1 and PowerShell 7+.
+- **Image annotation.** Draw object detection boxes and segmentation polygons, or assign a class to an image. The editor includes zoom, keyboard shortcuts, undo and redo, revision-checked autosave, and local drafts.
+- **Text annotation.** Import UTF-8 TXT or CSV for text classification, sentiment labeling, or named entity recognition. Span annotations use Unicode code-point offsets.
+- **Dataset review and export.** Inspect class balance, near duplicates and split leakage. Preview repeatable training, validation and test splits. Export to YOLO, COCO, ImageFolder, text CSV or versioned Labelvion JSON as supported by each task.
+- **Optional local AI.** The Model Manager lists seven downloadable models. Review suggestions in the editor and approve the ones you want to save as annotations. ONNX Runtime uses CPU by default, with optional hardware acceleration on compatible systems. [AI guide](AI_GUIDE.md)
+- **Windows installation.** Start, stop and update with the included launchers. Existing OpenLabel launchers and data paths remain supported. The interface is available in English and Turkish, with light and dark themes. [Installation instructions](../README.md#install-on-windows)
 
-## Windows Package Checksum
+## Windows package
 
-- **File:** `Labelvion-windows-x64.zip` (`923,194` bytes, `85` files)
-- **SHA-256:** `A7BAD3DE59EA04C18E8839F2588296E64AC4F007163F4C4CDD7EC807E2AE8965`
+Extract `Labelvion-windows-x64.zip` and run `Install-Labelvion.cmd`. Compare the ZIP’s SHA-256 value with the matching line in the `SHA256SUMS.txt` distributed alongside it. Initial setup may require internet access to fetch the pinned Python and SQLite runtimes and Python packages. AI runtime and model weights are optional downloads.
 
-## Known Limitations
+## Local verification
 
-- Single-user local workstation workflow (`127.0.0.1`); not designed for multi-user or public network exposure.
-- Model training is outside the scope of `v1.0.0-beta.1`.
-- On clean Windows machines, ONNX Runtime requires **Microsoft Visual C++ Redistributable 2015–2022 (x64)**; `Install-AI-Runtime.cmd` checks for it and prompts before downloading the official Microsoft-signed installer.
-- **Open investigation (Windows Sandbox):** In one clean Windows Sandbox test, AI catalog downloads failed (exact Sandbox-side cause not yet confirmed; host machine verified all 7 Hugging Face URLs redirect to `us.aws.cdn.hf.co` with HTTP 200). Safe diagnostic logging and distinct `model_download_tls_error` handling were added without disabling TLS or SHA-256 checks.
-- Clean-machine Windows 10/11 physical network-off acceptance testing should be completed using [docs/MANUAL_ACCEPTANCE_TEST.tr.md](MANUAL_ACCEPTANCE_TEST.tr.md).
+- Backend pytest passed 107 tests with the optional ONNX Runtime installed. Frontend Vitest passed 44 tests, and the TypeScript check and Vite production build passed.
+- Launcher path and installer recovery suites passed under Windows PowerShell 5.1 and PowerShell 7.
+- `pip check` passed. `pip-audit` and `npm audit` reported zero known vulnerabilities for the environments checked.
+
+## Known limitations
+
+- The app runs on a single-user workstation at `127.0.0.1`. A shared server, hosted deployment and model training are outside the scope of this beta.
+- Annotated dataset ZIP import supports YOLO Detection and COCO Detection. Text import supports UTF-8 TXT and CSV.
+- Clean Windows machines may need the Microsoft Visual C++ Redistributable 2015–2022 (x64) for ONNX Runtime. The AI runtime installer checks for it and prompts before downloading it.
+- Catalog downloads failed in a clean Windows Sandbox test. The cause is still unconfirmed. TLS and SHA-256 verification are enforced.
+- Clean Windows 10/11 acceptance with the system network disabled and validation of all seven catalog models on clean machines remain pending. Local automated tests do not establish hardware-acceleration performance. [Acceptance checklist](MANUAL_ACCEPTANCE_TEST.tr.md)

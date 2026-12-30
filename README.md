@@ -12,17 +12,11 @@
 
 [Read in Turkish](README.tr.md)
 
-Labelvion is a free, MIT-licensed Windows application for preparing image and text datasets. It runs on your machine and stores annotations and media locally.
+Labelvion is an open-source Windows app for annotating images and text, reviewing datasets, and exporting them for machine learning. Projects, media, and annotations are stored locally.
 
-## Screenshots
+![Labelvion project dashboard with image and text projects](docs/screenshots/01-projects-home.png)
 
-![Labelvion projects home screen with the official owl logo in light theme](docs/screenshots/01-projects-home.png)
-
-![Labelvion image annotation editor with a synthetic image and a bounding box](docs/screenshots/image-editor.png)
-
-![Labelvion Turkish dark theme editor with a synthetic leaf sample](docs/screenshots/03-polygon-segmentation.png)
-
-![Labelvion Model Manager in dark theme](docs/screenshots/model-manager.png)
+[What’s in v1.0.0-beta.1](docs/RELEASE_NOTES_v1.0.0-beta.1.md) · [Install on Windows](#install-on-windows) · [Quick start](#quick-start)
 
 ## Features
 
@@ -30,17 +24,31 @@ Labelvion is a free, MIT-licensed Windows application for preparing image and te
 
 Draw object detection boxes and segmentation polygons, or assign a class to the whole image. Use zoom, keyboard shortcuts, and undo/redo while editing.
 
+| [Object detection](docs/screenshots/02-object-detection.png) | [Polygon segmentation](docs/screenshots/03-polygon-segmentation.png) | [Image classification](docs/screenshots/04-image-classification.png) |
+| --- | --- | --- |
+| ![Bounding boxes on a street scene](docs/screenshots/02-object-detection.png) | ![Vehicle annotated with a polygon](docs/screenshots/03-polygon-segmentation.png) | ![Cat image with its assigned class](docs/screenshots/04-image-classification.png) |
+
 ### Text annotation
 
 Import UTF-8 TXT/CSV for classification, sentiment labeling or span annotation. Span offsets use Unicode code points so text stays aligned across the editor and export.
+
+| [Text classification](docs/screenshots/05-text-classification.png) | [Named entity recognition](docs/screenshots/06-text-ner.png) |
+| --- | --- |
+| ![News sample assigned a topic](docs/screenshots/05-text-classification.png) | ![Text with color-coded entity spans](docs/screenshots/06-text-ner.png) |
 
 ### Local AI
 
 Use optional ONNX models to generate suggestions on your computer. Review, edit or reject predictions. Approved suggestions become annotations and can be exported.
 
+<a href="docs/screenshots/09-model-manager.png"><img src="docs/screenshots/09-model-manager.png" width="560" alt="Local model catalog in the Labelvion Model Manager"></a>
+
 ### Dataset management
 
 Import JPG/PNG and YOLO/COCO detection ZIPs. Review annotation progress, related examples, split leakage and class balance. Preview reproducible training, validation and optional test splits. Export YOLO/COCO, ImageFolder, CSV or versioned Labelvion JSON (`openlabel.text.v1`). Both language options and themes support revision-checked autosave and local drafts.
+
+| [Dataset statistics](docs/screenshots/07-dataset-statistics.png) | [Export preview](docs/screenshots/08-export.png) |
+| --- | --- |
+| ![Annotation progress and class distribution](docs/screenshots/07-dataset-statistics.png) | ![Text export preview and excluded items](docs/screenshots/08-export.png) |
 
 ## System requirements
 
@@ -48,24 +56,23 @@ Import JPG/PNG and YOLO/COCO detection ZIPs. Review annotation progress, related
 - The setup script installs project-local Python 3.13.17, the verified SQLite 3.55.0 runtime and locked dependencies. Building from source also requires Node.js 24.x.
 - AI is optional. CPU inference uses ONNX Runtime. DirectML or CUDA requires a compatible runtime and hardware. Model sizes and hardware guidance are available in the Model Manager and [AI guide](docs/AI_GUIDE.md).
 
-## Installation
+## Install on Windows
 
 ### From a Windows package
 
-1. Extract `Labelvion-windows-x64.zip` if you have a copy of the package.
-2. Run `Install-Labelvion.cmd` and note the installation directory printed by the installer. The installer creates Start Menu and Desktop shortcuts.
-3. Launch Labelvion from the Desktop/Start Menu shortcut or `Labelvion.cmd` (running `Labelvion.cmd` from the extracted folder also launches the installed app automatically). The app opens at `http://127.0.0.1:8000`. Use `Stop-Labelvion.cmd` to stop it.
-4. *(Optional, for local AI inference)* Double-click `Install-AI-Runtime.cmd` and confirm when prompted to install ONNX Runtime CPU into the app environment. Core image and text labeling work without this step.
+1. Extract `Labelvion-windows-x64.zip` and run `Install-Labelvion.cmd`.
+2. Open Labelvion from the Desktop or Start menu, or run `Labelvion.cmd`. It opens at `http://127.0.0.1:8000`. To stop it, run `Stop-Labelvion.cmd`.
+3. For optional AI suggestions, run `Install-AI-Runtime.cmd` and confirm the ONNX Runtime installation.
 
 ### From a source checkout
 
 Install Node.js 24.x and run these commands from the repository root in PowerShell.
 
 ```powershell
-.\scripts\setup-python.ps1
+.\scripts\setup-python.ps1 -RuntimeOnly
 npm.cmd --prefix frontend ci
 npm.cmd --prefix frontend run build
-.\scripts\start.ps1 -Production
+.\scripts\start.ps1 -Production -OpenBrowser
 ```
 
 ## Quick start
@@ -102,9 +109,9 @@ Setup may require an internet connection. Dataset editing, quality checks, expor
 ## Known limitations (`v1.0.0-beta.1`)
 
 - Single-user, loopback-only application. It is unsuitable for shared or public network deployments.
-- The ZIP importer accepts YOLO Detection and COCO Detection datasets. Segmentation, ImageFolder, CSV, and JSON are export-only.
+- Annotated dataset ZIP import supports YOLO Detection and COCO Detection. Segmentation and ImageFolder are export formats. Text import accepts UTF-8 TXT and CSV.
 - On clean Windows installations, ONNX Runtime requires **Microsoft Visual C++ Redistributable 2015–2022 (x64)**. `Install-AI-Runtime.cmd` checks for it and prompts before downloading and verifying the official Microsoft-signed installer.
-- **Open Windows Sandbox finding:** In one clean Windows Sandbox test, catalog model downloads did not complete. All 7 catalog URLs redirect cleanly to `us.aws.cdn.hf.co` (HTTP 200) on the host machine; safe TLS/network diagnostic logging and a distinct `model_download_tls_error` message have been added without disabling TLS or SHA-256 verification.
+- Catalog model downloads failed in a clean Windows Sandbox test. The cause remains unconfirmed. TLS and checksum verification are enforced.
 - Custom model import checks supported operators and inputs. Accuracy and memory usage depend on the model and hardware.
 - Physical network-off and clean-machine acceptance tests remain open. [Acceptance checklist](docs/MANUAL_ACCEPTANCE_TEST.tr.md)
 

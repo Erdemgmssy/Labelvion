@@ -48,6 +48,8 @@ foreach ($file in @(
     'README.tr.md',
     'CONTRIBUTING.md',
     'SECURITY.md',
+    'ARCHITECTURE.md',
+    'ROADMAP.md',
     'CHANGELOG.md',
     'docs\USAGE.tr.md',
     'docs\AI_GUIDE.md',
@@ -56,18 +58,31 @@ foreach ($file in @(
     'docs\AI_ADAPTER_DEVELOPMENT.md',
     'docs\MANUAL_ACCEPTANCE_TEST.tr.md',
     'docs\RELEASE_NOTES_v1.0.0-beta.1.md',
-    'docs\screenshots\image-editor.png',
-    'docs\screenshots\model-manager.png'
+    'docs\badges\mit.svg',
+    'docs\badges\windows.svg',
+    'docs\brand\labelvion-logo-dark.svg',
+    'docs\brand\labelvion-logo-light.svg',
+    'docs\screenshots\01-projects-home.png',
+    'docs\screenshots\02-object-detection.png',
+    'docs\screenshots\03-polygon-segmentation.png',
+    'docs\screenshots\04-image-classification.png',
+    'docs\screenshots\05-text-classification.png',
+    'docs\screenshots\06-text-ner.png',
+    'docs\screenshots\07-dataset-statistics.png',
+    'docs\screenshots\08-export.png',
+    'docs\screenshots\09-model-manager.png'
 )) {
     $srcFile = Join-Path $root $file
-    if (Test-Path -LiteralPath $srcFile -PathType Leaf) {
-        $dstFile = Join-Path $stage $file
-        New-Item -ItemType Directory -Path (Split-Path $dstFile -Parent) -Force | Out-Null
-        Copy-Item -LiteralPath $srcFile -Destination $dstFile -Force
+    if (!(Test-Path -LiteralPath $srcFile -PathType Leaf)) {
+        throw "Missing package file: $file"
     }
+    $dstFile = Join-Path $stage $file
+    New-Item -ItemType Directory -Path (Split-Path $dstFile -Parent) -Force | Out-Null
+    Copy-Item -LiteralPath $srcFile -Destination $dstFile -Force
 }
 
 [IO.Compression.ZipFile]::CreateFromDirectory($stage, $zipPath, [IO.Compression.CompressionLevel]::Optimal, $true)
 $hash = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash
+"$hash  Labelvion-windows-x64.zip" | Set-Content -LiteralPath (Join-Path $OutputDir 'SHA256SUMS.txt') -Encoding ascii
 Write-Output "Created $zipPath"
 Write-Output "SHA256: $hash"
