@@ -1,7 +1,7 @@
 /.venv/
 /.tools/
 /.run/
-/.pytest_cache/
+.pytest_cache/
 /data/
 __pycache__/
 *.py[cod]
@@ -36,3 +36,8 @@ __pycache__/
 *.pfx
 .npmrc.local
 *.part
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
+desktop.ini
