@@ -16,7 +16,11 @@ Labelvion is a free, MIT-licensed Windows application for preparing image and te
 
 ## Screenshots
 
+![Labelvion projects home screen with the official owl logo in light theme](docs/screenshots/01-projects-home.png)
+
 ![Labelvion image annotation editor with a synthetic image and a bounding box](docs/screenshots/image-editor.png)
+
+![Labelvion Turkish dark theme editor with a synthetic leaf sample](docs/screenshots/03-polygon-segmentation.png)
 
 ![Labelvion Model Manager in dark theme](docs/screenshots/model-manager.png)
 

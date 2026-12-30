@@ -16,7 +16,11 @@ Labelvion, görüntü ve metin veri setleri hazırlamak için ücretsiz, MIT lis
 
 ## Ekran görüntüleri
 
+![Açık temada resmi baykuş logosuyla Labelvion ana ekranı ve proje listesi](docs/screenshots/01-projects-home.png)
+
 ![Sentetik bir görüntü ve kutu etiketiyle Labelvion görüntü editörü](docs/screenshots/image-editor.png)
+
+![Türkçe koyu temada sentetik yaprak örneğiyle Labelvion editörü](docs/screenshots/03-polygon-segmentation.png)
 
 ![Koyu temada Labelvion Model Yöneticisi](docs/screenshots/model-manager.png)
 
