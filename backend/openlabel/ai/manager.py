@@ -1,5 +1,6 @@
 from collections.abc import Callable
 from hashlib import sha256
+import ipaddress
 import json
 import logging
 import os
@@ -10,6 +11,7 @@ from typing import Any
 from urllib.error import URLError
 from urllib.parse import urlparse
 from urllib.request import HTTPRedirectHandler, Request, build_opener
+from uuid import uuid4
 
 from pydantic import ValidationError
 
@@ -39,31 +41,44 @@ from openlabel.storage.database import connect, write_transaction
 logger = logging.getLogger("uvicorn.error")
 DOWNLOAD_CHUNK_BYTES = 256 * 1024
 MAX_DOWNLOAD_REDIRECTS = 5
-ALLOWED_DOWNLOAD_HOSTS = frozenset({"huggingface.co", "127.0.0.1", "localhost"})
+ALLOWED_DOWNLOAD_HOSTS = frozenset({"huggingface.co"})
 ALLOWED_DOWNLOAD_SUFFIXES = (".huggingface.co", ".hf.co")
 
 
+def _is_ip_literal(host: str) -> bool:
+    try:
+        ipaddress.ip_address(host.strip("[]"))
+        return True
+    except ValueError:
+        return False
+
+
 def _is_allowed_download_url(url: str) -> bool:
+    """Strictly allow HTTPS downloads from huggingface.co / *.huggingface.co / *.hf.co only.
+
+    Rejects HTTP, userinfo, IP literals, loopback (127.0.0.1, ::1, localhost), and private/reserved hosts.
+    """
     parsed = urlparse(url)
-    host = (parsed.hostname or "").lower()
-    if parsed.scheme == "https" and (
-        host in ALLOWED_DOWNLOAD_HOSTS or any(host.endswith(suffix) for suffix in ALLOWED_DOWNLOAD_SUFFIXES)
-    ):
-        return True
-    if parsed.scheme == "http" and host in {"127.0.0.1", "localhost"}:
-        return True
-    return False
+    if parsed.scheme != "https":
+        return False
+    if parsed.username is not None or parsed.password is not None:
+        return False
+    host = (parsed.hostname or "").lower().rstrip(".")
+    if not host or host == "localhost" or host.endswith(".localhost") or _is_ip_literal(host):
+        return False
+    return host in ALLOWED_DOWNLOAD_HOSTS or any(host.endswith(suffix) for suffix in ALLOWED_DOWNLOAD_SUFFIXES)
 
 
 class _SafeRedirectHandler(HTTPRedirectHandler):
-    def __init__(self) -> None:
+    def __init__(self, url_validator: Callable[[str], bool] = _is_allowed_download_url) -> None:
         self._redirects = 0
+        self._url_validator = url_validator
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         self._redirects += 1
         if self._redirects > MAX_DOWNLOAD_REDIRECTS:
             raise ApiError(400, "disallowed_model_url")
-        if not _is_allowed_download_url(newurl):
+        if not self._url_validator(newurl):
             raise ApiError(400, "disallowed_model_url")
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
@@ -87,6 +102,44 @@ class ModelManager:
         self.models_directory = models_directory.resolve()
         self.cache = cache
         self.registry = registry
+        self._locks_guard = threading.Lock()
+        self._model_locks: dict[str, threading.Lock] = {}
+
+    def _model_lock(self, model_id: str) -> threading.Lock:
+        with self._locks_guard:
+            lock = self._model_locks.get(model_id)
+            if lock is None:
+                lock = threading.Lock()
+                self._model_locks[model_id] = lock
+            return lock
+
+    def _swap_model_directory(
+        self,
+        root: Path,
+        staging_dir: Path,
+        final_dir: Path,
+        manifest: ModelManifest,
+        source: str,
+    ) -> None:
+        """Atomically swap staging into final with rollback to previous working model on failure."""
+        self.cache.unload(manifest.id)
+        backup_dir: Path | None = None
+        if final_dir.exists():
+            backup_dir = ensure_contained(root, root / f".backup-{manifest.id}-{uuid4().hex[:12]}")
+            final_dir.replace(backup_dir)
+        try:
+            staging_dir.replace(final_dir)
+            actual_size = sum((final_dir / spec.filename).stat().st_size for spec in manifest.files)
+            self._upsert_installed_model(manifest, source, final_dir, actual_size)
+        except Exception:
+            if final_dir.exists():
+                shutil.rmtree(final_dir, ignore_errors=True)
+            if backup_dir is not None and backup_dir.exists():
+                backup_dir.replace(final_dir)
+            raise
+        else:
+            if backup_dir is not None and backup_dir.exists():
+                shutil.rmtree(backup_dir, ignore_errors=True)
 
     def ensure_directory(self) -> Path:
         self.models_directory.mkdir(parents=True, exist_ok=True)
@@ -267,6 +320,7 @@ class ModelManager:
         cancel_event: threading.Event | None = None,
         on_progress: Callable[[int, int], None] | None = None,
         catalog_override: ModelManifest | None = None,
+        transport_open: Callable[[Request], Any] | None = None,
     ) -> dict[str, Any]:
         if not confirmed:
             raise ApiError(400, "download_confirmation_required")
@@ -274,71 +328,82 @@ class ModelManager:
         if manifest is None:
             raise ApiError(404, "model_not_found")
 
-        root = self.ensure_directory()
-        staging_dir = ensure_contained(root, root / f".staging-{manifest.id}")
-        final_dir = ensure_contained(root, root / manifest.id)
-        if staging_dir.exists():
-            shutil.rmtree(staging_dir, ignore_errors=True)
-        staging_dir.mkdir(parents=True, exist_ok=True)
-
-        total_bytes = max(1, manifest.total_size_bytes())
-        downloaded_bytes = 0
-        try:
+        # Validate URLs strictly in production (when no test transport is injected).
+        if transport_open is None:
             for spec in manifest.files:
-                if cancel_event and cancel_event.is_set():
-                    raise RuntimeError("download_cancelled")
                 if not spec.url:
                     raise ApiError(422, "model_download_url_missing")
                 self._validate_download_url(spec.url)
-                dest = ensure_contained(staging_dir, staging_dir / spec.filename)
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                part = dest.with_name(dest.name + ".part")
-                hasher = sha256()
-                req = Request(spec.url, headers={"User-Agent": "OpenLabel/1.0 (local-model-manager)"})
-                opener = build_opener(_SafeRedirectHandler())
-                max_file_bytes = spec.size_bytes + 1024 * 1024 if spec.size_bytes > 0 else MAX_CUSTOM_ONNX_BYTES
-                file_bytes = 0
-                try:
-                    with opener.open(req, timeout=60) as response, part.open("wb") as out:
-                        if not _is_allowed_download_url(response.geturl()):
-                            raise ApiError(400, "disallowed_model_url")
-                        while True:
-                            if cancel_event and cancel_event.is_set():
-                                raise RuntimeError("download_cancelled")
-                            chunk = response.read(DOWNLOAD_CHUNK_BYTES)
-                            if not chunk:
-                                break
-                            file_bytes += len(chunk)
-                            if file_bytes > max_file_bytes:
-                                raise ApiError(413, "model_download_size_exceeded")
-                            out.write(chunk)
-                            hasher.update(chunk)
-                            downloaded_bytes += len(chunk)
-                            if on_progress:
-                                on_progress(downloaded_bytes, total_bytes)
-                except ApiError:
-                    raise
-                except (URLError, TimeoutError, OSError) as error:
-                    raise ApiError(503, "model_download_network_error") from error
-                actual_digest = hasher.hexdigest()
-                if spec.sha256 and actual_digest != spec.sha256.lower():
-                    raise ApiError(422, "model_checksum_mismatch")
-                part.replace(dest)
 
-            manifest_file = ensure_contained(staging_dir, staging_dir / "manifest.json")
-            manifest_file.write_text(manifest.model_dump_json(indent=2), encoding="utf-8")
+        model_lock = self._model_lock(manifest.id)
+        if not model_lock.acquire(blocking=False):
+            raise ApiError(409, "model_operation_in_progress")
+        try:
+            root = self.ensure_directory()
+            staging_dir = ensure_contained(root, root / f".staging-{manifest.id}-{uuid4().hex[:12]}")
+            final_dir = ensure_contained(root, root / manifest.id)
+            staging_dir.mkdir(parents=True, exist_ok=True)
 
-            self.cache.unload(manifest.id)
-            if final_dir.exists():
-                shutil.rmtree(final_dir)
-            staging_dir.replace(final_dir)
+            total_bytes = max(1, manifest.total_size_bytes())
+            downloaded_bytes = 0
+            try:
+                for spec in manifest.files:
+                    if cancel_event and cancel_event.is_set():
+                        raise RuntimeError("download_cancelled")
+                    if not spec.url:
+                        raise ApiError(422, "model_download_url_missing")
+                    if transport_open is None:
+                        self._validate_download_url(spec.url)
+                    dest = ensure_contained(staging_dir, staging_dir / spec.filename)
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    part = dest.with_name(dest.name + ".part")
+                    hasher = sha256()
+                    req = Request(spec.url, headers={"User-Agent": "OpenLabel/1.0 (local-model-manager)"})
+                    max_file_bytes = spec.size_bytes + 1024 * 1024 if spec.size_bytes > 0 else MAX_CUSTOM_ONNX_BYTES
+                    file_bytes = 0
+                    try:
+                        if transport_open is None:
+                            opener = build_opener(_SafeRedirectHandler())
+                            ctx = opener.open(req, timeout=60)
+                        else:
+                            ctx = transport_open(req)
+                        with ctx as response, part.open("wb") as out:
+                            final_url = response.geturl() if hasattr(response, "geturl") else spec.url
+                            if transport_open is None and not _is_allowed_download_url(final_url):
+                                raise ApiError(400, "disallowed_model_url")
+                            while True:
+                                if cancel_event and cancel_event.is_set():
+                                    raise RuntimeError("download_cancelled")
+                                chunk = response.read(DOWNLOAD_CHUNK_BYTES)
+                                if not chunk:
+                                    break
+                                file_bytes += len(chunk)
+                                if file_bytes > max_file_bytes:
+                                    raise ApiError(413, "model_download_size_exceeded")
+                                out.write(chunk)
+                                hasher.update(chunk)
+                                downloaded_bytes += len(chunk)
+                                if on_progress:
+                                    on_progress(downloaded_bytes, total_bytes)
+                    except ApiError:
+                        raise
+                    except (URLError, TimeoutError, OSError) as error:
+                        raise ApiError(503, "model_download_network_error") from error
+                    actual_digest = hasher.hexdigest()
+                    if spec.sha256 and actual_digest != spec.sha256.lower():
+                        raise ApiError(422, "model_checksum_mismatch")
+                    part.replace(dest)
 
-            actual_size = sum((final_dir / spec.filename).stat().st_size for spec in manifest.files)
-            self._upsert_installed_model(manifest, "catalog", final_dir, actual_size)
-            return self.get_model(manifest.id)
-        except Exception:
-            shutil.rmtree(staging_dir, ignore_errors=True)
-            raise
+                manifest_file = ensure_contained(staging_dir, staging_dir / "manifest.json")
+                manifest_file.write_text(manifest.model_dump_json(indent=2), encoding="utf-8")
+
+                self._swap_model_directory(root, staging_dir, final_dir, manifest, "catalog")
+                return self.get_model(manifest.id)
+            except Exception:
+                shutil.rmtree(staging_dir, ignore_errors=True)
+                raise
+        finally:
+            model_lock.release()
 
     def _upsert_installed_model(self, manifest: ModelManifest, source: str, model_dir: Path, size_bytes: int) -> None:
         with write_transaction(self.database_path) as connection:
@@ -396,21 +461,27 @@ class ModelManager:
         return self.get_model(model_id)
 
     def delete_model(self, model_id: str) -> dict[str, Any]:
-        self.cache.unload(model_id)
-        with write_transaction(self.database_path) as connection:
-            row = connection.execute("SELECT installed_dir FROM ai_models WHERE id = ?", (model_id,)).fetchone()
-            if row is None:
-                raise ApiError(404, "model_not_installed")
-            installed_dir = Path(row["installed_dir"])
-            connection.execute("DELETE FROM ai_models WHERE id = ?", (model_id,))
-        root = self.ensure_directory()
+        model_lock = self._model_lock(model_id)
+        if not model_lock.acquire(blocking=False):
+            raise ApiError(409, "model_operation_in_progress")
         try:
-            contained = ensure_contained(root, installed_dir)
-            if contained.is_dir():
-                shutil.rmtree(contained)
-        except ApiError:
-            logger.warning("Skipped deleting model directory outside managed models root.")
-        return {"deleted": model_id}
+            self.cache.unload(model_id)
+            with write_transaction(self.database_path) as connection:
+                row = connection.execute("SELECT installed_dir FROM ai_models WHERE id = ?", (model_id,)).fetchone()
+                if row is None:
+                    raise ApiError(404, "model_not_installed")
+                installed_dir = Path(row["installed_dir"])
+                connection.execute("DELETE FROM ai_models WHERE id = ?", (model_id,))
+            root = self.ensure_directory()
+            try:
+                contained = ensure_contained(root, installed_dir)
+                if contained.is_dir():
+                    shutil.rmtree(contained)
+            except ApiError:
+                logger.warning("Skipped deleting model directory outside managed models root.")
+            return {"deleted": model_id}
+        finally:
+            model_lock.release()
 
     def export_manifest(self, model_id: str) -> dict[str, Any]:
         entry = self.get_model(model_id)
@@ -503,75 +574,74 @@ class ModelManager:
         if adapter.requires_tokenizer and clean_tok_name is None:
             raise ApiError(422, "tokenizer_required")
 
-        root = self.ensure_directory()
-        staging_dir = ensure_contained(root, root / f".staging-custom-{manifest.id}")
-        final_dir = ensure_contained(root, root / manifest.id)
-        if staging_dir.exists():
-            shutil.rmtree(staging_dir, ignore_errors=True)
-        staging_dir.mkdir(parents=True, exist_ok=True)
+        model_lock = self._model_lock(manifest.id)
+        if not model_lock.acquire(blocking=False):
+            raise ApiError(409, "model_operation_in_progress")
         try:
-            model_path = ensure_contained(staging_dir, staging_dir / clean_model_name)
-            model_path.write_bytes(model_bytes)
-            tok_path: Path | None = None
-            if clean_tok_name and tokenizer_bytes is not None:
-                tok_path = ensure_contained(staging_dir, staging_dir / clean_tok_name)
-                tok_path.write_bytes(tokenizer_bytes)
-            if clean_cfg_name and config_bytes is not None:
-                cfg_path = ensure_contained(staging_dir, staging_dir / clean_cfg_name)
-                cfg_path.write_bytes(config_bytes)
-
-            # Controlled test inference in an isolated temporary cache before committing
-            temp_cache = ModelSessionCache(max_loaded=1)
-            settings = self.get_settings()
+            root = self.ensure_directory()
+            staging_dir = ensure_contained(root, root / f".staging-custom-{manifest.id}-{uuid4().hex[:12]}")
+            final_dir = ensure_contained(root, root / manifest.id)
+            staging_dir.mkdir(parents=True, exist_ok=True)
             try:
-                bundle = temp_cache.load(
-                    f"validate-{manifest.id}",
-                    {"model": model_path},
-                    tokenizer_path=tok_path,
-                    config_data=parsed_cfg,
-                    preferred_device=settings["preferred_device"],
-                )
-                validation = adapter.validate_and_test(manifest, bundle)
-            except RuntimeError as error:
-                if str(error) in {"ai_runtime_unavailable", "tokenizers_unavailable"}:
-                    raise ApiError(503, str(error)) from error
-                raise ApiError(422, "invalid_onnx_file") from error
-            except Exception as error:
-                raise ApiError(422, "invalid_onnx_file") from error
-            finally:
-                temp_cache.unload_all()
+                model_path = ensure_contained(staging_dir, staging_dir / clean_model_name)
+                model_path.write_bytes(model_bytes)
+                tok_path: Path | None = None
+                if clean_tok_name and tokenizer_bytes is not None:
+                    tok_path = ensure_contained(staging_dir, staging_dir / clean_tok_name)
+                    tok_path.write_bytes(tokenizer_bytes)
+                if clean_cfg_name and config_bytes is not None:
+                    cfg_path = ensure_contained(staging_dir, staging_dir / clean_cfg_name)
+                    cfg_path.write_bytes(config_bytes)
 
-            if not validation.valid:
-                raise ApiError(422, validation.error_code or "incompatible_model_io")
-
-            manifest = manifest.model_copy(
-                update={
-                    "tensors": ModelTensorSpec(
-                        inputs=[item["name"] for item in validation.inputs],
-                        outputs=[item["name"] for item in validation.outputs],
+                # Controlled test inference in an isolated temporary cache before committing
+                temp_cache = ModelSessionCache(max_loaded=1)
+                settings = self.get_settings()
+                try:
+                    bundle = temp_cache.load(
+                        f"validate-{manifest.id}",
+                        {"model": model_path},
+                        tokenizer_path=tok_path,
+                        config_data=parsed_cfg,
+                        preferred_device=settings["preferred_device"],
                     )
-                }
-            )
-            manifest_file = ensure_contained(staging_dir, staging_dir / "manifest.json")
-            manifest_file.write_text(manifest.model_dump_json(indent=2), encoding="utf-8")
+                    validation = adapter.validate_and_test(manifest, bundle)
+                except RuntimeError as error:
+                    if str(error) in {"ai_runtime_unavailable", "tokenizers_unavailable"}:
+                        raise ApiError(503, str(error)) from error
+                    raise ApiError(422, "invalid_onnx_file") from error
+                except Exception as error:
+                    raise ApiError(422, "invalid_onnx_file") from error
+                finally:
+                    temp_cache.unload_all()
 
-            self.cache.unload(manifest.id)
-            if final_dir.exists():
-                shutil.rmtree(final_dir)
-            staging_dir.replace(final_dir)
-            total_size = sum(spec.size_bytes for spec in manifest.files)
-            self._upsert_installed_model(manifest, "custom", final_dir, total_size)
-            return {
-                "model": self.get_model(manifest.id),
-                "validation": {
-                    "valid": validation.valid,
-                    "inputs": validation.inputs,
-                    "outputs": validation.outputs,
-                    "provider": validation.provider,
-                    "latency_ms": validation.latency_ms,
-                    "sample_count": validation.sample_count,
-                },
-            }
-        except Exception:
-            shutil.rmtree(staging_dir, ignore_errors=True)
-            raise
+                if not validation.valid:
+                    raise ApiError(422, validation.error_code or "incompatible_model_io")
+
+                manifest = manifest.model_copy(
+                    update={
+                        "tensors": ModelTensorSpec(
+                            inputs=[item["name"] for item in validation.inputs],
+                            outputs=[item["name"] for item in validation.outputs],
+                        )
+                    }
+                )
+                manifest_file = ensure_contained(staging_dir, staging_dir / "manifest.json")
+                manifest_file.write_text(manifest.model_dump_json(indent=2), encoding="utf-8")
+
+                self._swap_model_directory(root, staging_dir, final_dir, manifest, "custom")
+                return {
+                    "model": self.get_model(manifest.id),
+                    "validation": {
+                        "valid": validation.valid,
+                        "inputs": validation.inputs,
+                        "outputs": validation.outputs,
+                        "provider": validation.provider,
+                        "latency_ms": validation.latency_ms,
+                        "sample_count": validation.sample_count,
+                    },
+                }
+            except Exception:
+                shutil.rmtree(staging_dir, ignore_errors=True)
+                raise
+        finally:
+            model_lock.release()

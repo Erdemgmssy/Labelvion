@@ -207,65 +207,75 @@ async def parse_text_annotation_payload(request: Request) -> TextAnnotationSet:
         raise ApiError(422, "invalid_annotation_set") from error
 
 
+def apply_text_annotation_set(
+    connection: sqlite3.Connection,
+    project_id: str,
+    text_id: str,
+    data: TextAnnotationSet,
+) -> TextItemDetail:
+    """Apply a text annotation set within a caller-owned write transaction."""
+    project = require_text_project(connection, project_id)
+    task_type = project["task_type"]
+    item = get_text_row(connection, project_id, text_id)
+    if item["revision"] != data.base_revision:
+        raise ApiError(409, "revision_conflict")
+    if item["revision"] >= MAX_REVISION:
+        raise ApiError(409, "revision_limit")
+
+    valid_labels = {row[0] for row in connection.execute("SELECT id FROM labels WHERE project_id = ?", (project_id,))}
+    if task_type == "text_classification":
+        if data.spans:
+            raise ApiError(422, "invalid_annotation_set")
+        if data.status == "labeled" and data.classification_label_id is None:
+            raise ApiError(422, "invalid_annotation_set")
+        if data.classification_label_id is not None and data.classification_label_id not in valid_labels:
+            raise ApiError(422, "invalid_annotation_label")
+        connection.execute("DELETE FROM text_classifications WHERE project_id = ? AND text_id = ?", (project_id, text_id))
+        if data.classification_label_id is not None:
+            connection.execute(
+                "INSERT INTO text_classifications (project_id, text_id, label_id) VALUES (?, ?, ?)",
+                (project_id, text_id, data.classification_label_id),
+            )
+    else:
+        if data.classification_label_id is not None:
+            raise ApiError(422, "invalid_annotation_set")
+        if data.status == "labeled" and not data.spans:
+            raise ApiError(422, "invalid_annotation_set")
+        char_count = item["char_count"]
+        seen_exact: set[tuple[str, int, int]] = set()
+        for span in data.spans:
+            if span.label_id not in valid_labels:
+                raise ApiError(422, "invalid_annotation_label")
+            if span.start < 0 or span.end > char_count or span.end <= span.start:
+                raise ApiError(422, "span_out_of_bounds")
+            sig = (span.label_id, span.start, span.end)
+            if sig in seen_exact:
+                raise ApiError(422, "invalid_annotation_set")
+            seen_exact.add(sig)
+        if data.spans:
+            params = ", ".join("?" for _ in data.spans)
+            taken = connection.execute(
+                f"SELECT 1 FROM text_spans WHERE id IN ({params}) AND (project_id != ? OR text_id != ?) LIMIT 1",
+                (*(span.id for span in data.spans), project_id, text_id),
+            )
+            if taken.fetchone() is not None:
+                raise ApiError(409, "annotation_id_in_use")
+        connection.execute("DELETE FROM text_spans WHERE project_id = ? AND text_id = ?", (project_id, text_id))
+        connection.executemany(
+            "INSERT INTO text_spans (id, project_id, text_id, label_id, start_offset, end_offset) VALUES (?, ?, ?, ?, ?, ?)",
+            ((span.id, project_id, text_id, span.label_id, span.start, span.end) for span in data.spans),
+        )
+
+    connection.execute(
+        "UPDATE text_items SET status = ?, split = ?, revision = revision + 1 WHERE project_id = ? AND id = ?",
+        (data.status, data.split, project_id, text_id),
+    )
+    return read_text_detail(connection, project_id, text_id)
+
+
 def save_text_annotation_set(database_path: Path, project_id: str, text_id: str, data: TextAnnotationSet) -> TextItemDetail:
     with write_transaction(database_path) as connection:
-        project = require_text_project(connection, project_id)
-        task_type = project["task_type"]
-        item = get_text_row(connection, project_id, text_id)
-        if item["revision"] != data.base_revision:
-            raise ApiError(409, "revision_conflict")
-        if item["revision"] >= MAX_REVISION:
-            raise ApiError(409, "revision_limit")
-
-        valid_labels = {row[0] for row in connection.execute("SELECT id FROM labels WHERE project_id = ?", (project_id,))}
-        if task_type == "text_classification":
-            if data.spans:
-                raise ApiError(422, "invalid_annotation_set")
-            if data.status == "labeled" and data.classification_label_id is None:
-                raise ApiError(422, "invalid_annotation_set")
-            if data.classification_label_id is not None and data.classification_label_id not in valid_labels:
-                raise ApiError(422, "invalid_annotation_label")
-            connection.execute("DELETE FROM text_classifications WHERE project_id = ? AND text_id = ?", (project_id, text_id))
-            if data.classification_label_id is not None:
-                connection.execute(
-                    "INSERT INTO text_classifications (project_id, text_id, label_id) VALUES (?, ?, ?)",
-                    (project_id, text_id, data.classification_label_id),
-                )
-        else:
-            if data.classification_label_id is not None:
-                raise ApiError(422, "invalid_annotation_set")
-            if data.status == "labeled" and not data.spans:
-                raise ApiError(422, "invalid_annotation_set")
-            char_count = item["char_count"]
-            seen_exact: set[tuple[str, int, int]] = set()
-            for span in data.spans:
-                if span.label_id not in valid_labels:
-                    raise ApiError(422, "invalid_annotation_label")
-                if span.start < 0 or span.end > char_count or span.end <= span.start:
-                    raise ApiError(422, "span_out_of_bounds")
-                sig = (span.label_id, span.start, span.end)
-                if sig in seen_exact:
-                    raise ApiError(422, "invalid_annotation_set")
-                seen_exact.add(sig)
-            if data.spans:
-                params = ", ".join("?" for _ in data.spans)
-                taken = connection.execute(
-                    f"SELECT 1 FROM text_spans WHERE id IN ({params}) AND (project_id != ? OR text_id != ?) LIMIT 1",
-                    (*(span.id for span in data.spans), project_id, text_id),
-                )
-                if taken.fetchone() is not None:
-                    raise ApiError(409, "annotation_id_in_use")
-            connection.execute("DELETE FROM text_spans WHERE project_id = ? AND text_id = ?", (project_id, text_id))
-            connection.executemany(
-                "INSERT INTO text_spans (id, project_id, text_id, label_id, start_offset, end_offset) VALUES (?, ?, ?, ?, ?, ?)",
-                ((span.id, project_id, text_id, span.label_id, span.start, span.end) for span in data.spans),
-            )
-
-        connection.execute(
-            "UPDATE text_items SET status = ?, split = ?, revision = revision + 1 WHERE project_id = ? AND id = ?",
-            (data.status, data.split, project_id, text_id),
-        )
-        return read_text_detail(connection, project_id, text_id)
+        return apply_text_annotation_set(connection, project_id, text_id, data)
 
 
 def texts_router(database_path: Path) -> APIRouter:

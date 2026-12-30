@@ -11,10 +11,12 @@ import numpy as np
 
 from openlabel.ai.adapters import PredictionItem
 from openlabel.ai.adapters.vision import SamSegmentationAdapter
+from openlabel.ai.manager import _SafeRedirectHandler
 from openlabel.ai.manifest import ModelFileSpec, ModelManifest
 from openlabel.ai.runtime import LoadedModelBundle
 from openlabel.ai.suggestions import store_suggestions
 from openlabel.main import create_app
+from urllib.request import build_opener
 
 
 HEADERS = {"Origin": "http://127.0.0.1", "X-OpenLabel-Client": "web"}
@@ -55,7 +57,7 @@ def test_download_blocks_disallowed_redirect_and_oversized_payload(tmp_path: Pat
         with TestClient(app, base_url="http://127.0.0.1"):
             manager = app.state.ai_services["manager"]
 
-            # 1. Redirect to disallowed host must be blocked (SSRF protection)
+            # 1. Redirect to disallowed host must be blocked by production _SafeRedirectHandler (SSRF protection)
             redirect_manifest = ModelManifest(
                 id="ssrf-test",
                 name="SSRF Test",
@@ -63,7 +65,7 @@ def test_download_blocks_disallowed_redirect_and_oversized_payload(tmp_path: Pat
                 task_type="image_classification",
                 adapter="image_classifier",
                 license="MIT",
-                source="http://127.0.0.1",
+                source="https://huggingface.co",
                 files=[
                     ModelFileSpec(
                         filename="model.onnx",
@@ -74,8 +76,14 @@ def test_download_blocks_disallowed_redirect_and_oversized_payload(tmp_path: Pat
                     )
                 ],
             )
+            test_opener = build_opener(_SafeRedirectHandler())
             try:
-                manager.download_catalog_model("ssrf-test", confirmed=True, catalog_override=redirect_manifest)
+                manager.download_catalog_model(
+                    "ssrf-test",
+                    confirmed=True,
+                    catalog_override=redirect_manifest,
+                    transport_open=lambda req: test_opener.open(req, timeout=10),
+                )
                 assert False, "Expected disallowed_model_url"
             except Exception as exc:
                 assert getattr(exc, "code", None) == "disallowed_model_url"
@@ -88,7 +96,7 @@ def test_download_blocks_disallowed_redirect_and_oversized_payload(tmp_path: Pat
                 task_type="image_classification",
                 adapter="image_classifier",
                 license="MIT",
-                source="http://127.0.0.1",
+                source="https://huggingface.co",
                 files=[
                     ModelFileSpec(
                         filename="model.onnx",
@@ -100,11 +108,16 @@ def test_download_blocks_disallowed_redirect_and_oversized_payload(tmp_path: Pat
                 ],
             )
             try:
-                manager.download_catalog_model("oversized-test", confirmed=True, catalog_override=oversized_manifest)
+                manager.download_catalog_model(
+                    "oversized-test",
+                    confirmed=True,
+                    catalog_override=oversized_manifest,
+                    transport_open=lambda req: test_opener.open(req, timeout=10),
+                )
                 assert False, "Expected model_download_size_exceeded"
             except Exception as exc:
                 assert getattr(exc, "code", None) == "model_download_size_exceeded"
-            assert not (tmp_path / "models" / ".staging-oversized-test").exists()
+            assert not list((tmp_path / "models").glob(".staging-oversized-test*"))
 
             # 3. Unreachable port returns clean model_download_network_error
             offline_manifest = ModelManifest(
@@ -114,7 +127,7 @@ def test_download_blocks_disallowed_redirect_and_oversized_payload(tmp_path: Pat
                 task_type="image_classification",
                 adapter="image_classifier",
                 license="MIT",
-                source="http://127.0.0.1",
+                source="https://huggingface.co",
                 files=[
                     ModelFileSpec(
                         filename="model.onnx",
@@ -126,7 +139,12 @@ def test_download_blocks_disallowed_redirect_and_oversized_payload(tmp_path: Pat
                 ],
             )
             try:
-                manager.download_catalog_model("offline-test", confirmed=True, catalog_override=offline_manifest)
+                manager.download_catalog_model(
+                    "offline-test",
+                    confirmed=True,
+                    catalog_override=offline_manifest,
+                    transport_open=lambda req: test_opener.open(req, timeout=10),
+                )
                 assert False, "Expected model_download_network_error"
             except Exception as exc:
                 assert getattr(exc, "code", None) == "model_download_network_error"

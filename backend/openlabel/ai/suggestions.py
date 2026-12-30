@@ -1,4 +1,5 @@
 import json
+import math
 from pathlib import Path
 import sqlite3
 from typing import Any
@@ -8,24 +9,26 @@ from openlabel.ai.adapters import PredictionItem
 from openlabel.api.annotations import (
     Annotation,
     AnnotationSet,
+    apply_annotation_set,
     get_asset_row,
     polygon_area,
     polygon_bounds,
     read_annotations,
     read_classification,
-    save_annotation_set,
 )
 from openlabel.api.errors import ApiError
 from openlabel.api.projects import project_row
 from openlabel.api.texts import (
     TextAnnotationSet,
     TextSpan,
+    apply_text_annotation_set,
     get_text_row,
     read_text_detail,
-    save_text_annotation_set,
 )
 from openlabel.storage.database import connect, write_transaction
 
+
+MAX_SUGGESTION_PAYLOAD_BYTES = 65_536
 
 LABEL_ALIASES: dict[str, tuple[str, ...]] = {
     "positive": ("positive", "olumlu", "pos"),
@@ -70,6 +73,98 @@ def project_labels_list(connection: sqlite3.Connection, project_id: str) -> list
         (project_id,),
     ).fetchall()
     return [dict(row) for row in rows]
+
+
+def _is_finite_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def _validate_suggestion_payload(
+    connection: sqlite3.Connection,
+    project_id: str,
+    task_type: str,
+    target_type: str,
+    target_id: str,
+    payload: Any,
+) -> dict[str, Any]:
+    """Validate and canonicalize suggestion payload strictly according to task type."""
+    if not isinstance(payload, dict):
+        raise ApiError(422, "invalid_annotation_set")
+
+    if task_type == "polygon_segmentation":
+        if target_type != "asset":
+            raise ApiError(422, "invalid_annotation_set")
+        if "points" not in payload:
+            raise ApiError(422, "invalid_annotation_set")
+        asset = get_asset_row(connection, project_id, target_id)
+        pts = payload["points"]
+        if (
+            not isinstance(pts, list)
+            or not (3 <= len(pts) <= 500)
+            or any(
+                not isinstance(pt, (list, tuple))
+                or len(pt) != 2
+                or not _is_finite_number(pt[0])
+                or not _is_finite_number(pt[1])
+                or pt[0] < 0
+                or pt[1] < 0
+                or pt[0] > asset["width"]
+                or pt[1] > asset["height"]
+                for pt in pts
+            )
+            or polygon_area(pts) <= 0
+        ):
+            raise ApiError(422, "invalid_annotation_set")
+        min_x, min_y, w, h = polygon_bounds(pts)
+        if w <= 0 or h <= 0:
+            raise ApiError(422, "invalid_annotation_set")
+        sanitized: dict[str, Any] = {
+            "x": float(min_x),
+            "y": float(min_y),
+            "width": float(w),
+            "height": float(h),
+            "points": [[float(p[0]), float(p[1])] for p in pts],
+        }
+    elif task_type == "object_detection":
+        if target_type != "asset":
+            raise ApiError(422, "invalid_annotation_set")
+        asset = get_asset_row(connection, project_id, target_id)
+        raw_x = payload.get("x")
+        raw_y = payload.get("y")
+        raw_w = payload.get("width")
+        raw_h = payload.get("height")
+        if not all(_is_finite_number(v) for v in (raw_x, raw_y, raw_w, raw_h)):
+            raise ApiError(422, "invalid_annotation_set")
+        x = float(raw_x)
+        y = float(raw_y)
+        w = float(raw_w)
+        h = float(raw_h)
+        if x < 0 or y < 0 or w <= 0 or h <= 0 or x + w > asset["width"] or y + h > asset["height"]:
+            raise ApiError(422, "box_out_of_bounds")
+        sanitized = {"x": x, "y": y, "width": w, "height": h}
+    elif task_type == "span_annotation":
+        if target_type != "text":
+            raise ApiError(422, "invalid_annotation_set")
+        item = get_text_row(connection, project_id, target_id)
+        start = payload.get("start")
+        end = payload.get("end")
+        if not isinstance(start, int) or not isinstance(end, int) or isinstance(start, bool) or isinstance(end, bool):
+            raise ApiError(422, "invalid_annotation_set")
+        if start < 0 or end <= start or end > item["char_count"]:
+            raise ApiError(422, "span_out_of_bounds")
+        sanitized = {"start": start, "end": end, "text": item["content"][start:end]}
+    elif task_type in {"image_classification", "text_classification", "sentiment_analysis"}:
+        sanitized = dict(payload)
+    else:
+        raise ApiError(422, "invalid_annotation_set")
+
+    try:
+        encoded = json.dumps(sanitized, allow_nan=False)
+    except (TypeError, ValueError) as error:
+        raise ApiError(422, "invalid_annotation_set") from error
+    if len(encoded) > MAX_SUGGESTION_PAYLOAD_BYTES:
+        raise ApiError(413, "annotation_body_limit")
+    return sanitized
 
 
 def _serialize_suggestion(row: sqlite3.Row) -> dict[str, Any]:
@@ -193,60 +288,21 @@ def update_suggestion(
             new_label_id = mapped_label_id
         new_payload_json = row["payload_json"]
         if payload is not None:
-            if not isinstance(payload, dict):
-                raise ApiError(422, "invalid_annotation_set")
-            sanitized = dict(payload)
-            if row["task_type"] == "polygon_segmentation" and "points" in sanitized:
-                asset = get_asset_row(connection, project_id, row["target_id"])
-                pts = sanitized["points"]
-                if (
-                    not isinstance(pts, list)
-                    or not (3 <= len(pts) <= 500)
-                    or any(
-                        not isinstance(pt, (list, tuple))
-                        or len(pt) != 2
-                        or not all(isinstance(v, (int, float)) and v == v and abs(v) != float("inf") for v in pt)
-                        or pt[0] < 0 or pt[1] < 0 or pt[0] > asset["width"] or pt[1] > asset["height"]
-                        for pt in pts
-                    )
-                    or polygon_area(pts) <= 0
-                ):
-                    raise ApiError(422, "invalid_annotation_set")
-                min_x, min_y, w, h = polygon_bounds(pts)
-                sanitized = {"x": min_x, "y": min_y, "width": w, "height": h, "points": [[float(p[0]), float(p[1])] for p in pts]}
-            elif row["task_type"] == "object_detection":
-                asset = get_asset_row(connection, project_id, row["target_id"])
-                try:
-                    x = float(sanitized["x"])
-                    y = float(sanitized["y"])
-                    w = float(sanitized["width"])
-                    h = float(sanitized["height"])
-                except (KeyError, TypeError, ValueError) as error:
-                    raise ApiError(422, "invalid_annotation_set") from error
-                if (
-                    any(v != v or abs(v) == float("inf") for v in (x, y, w, h))
-                    or x < 0 or y < 0 or w <= 0 or h <= 0
-                    or x + w > asset["width"] or y + h > asset["height"]
-                ):
-                    raise ApiError(422, "box_out_of_bounds")
-                sanitized = {"x": x, "y": y, "width": w, "height": h}
-            elif row["task_type"] == "span_annotation":
-                item = get_text_row(connection, project_id, row["target_id"])
-                start = sanitized.get("start")
-                end = sanitized.get("end")
-                if not isinstance(start, int) or not isinstance(end, int) or isinstance(start, bool) or isinstance(end, bool):
-                    raise ApiError(422, "invalid_annotation_set")
-                if start < 0 or end <= start or end > item["char_count"]:
-                    raise ApiError(422, "span_out_of_bounds")
-                sanitized = {"start": start, "end": end, "text": item["content"][start:end]}
-            encoded = json.dumps(sanitized, allow_nan=False)
-            if len(encoded) > 65_536:
-                raise ApiError(413, "annotation_body_limit")
-            new_payload_json = encoded
-        connection.execute(
-            "UPDATE ai_suggestions SET mapped_label_id = ?, payload_json = ? WHERE id = ?",
+            sanitized = _validate_suggestion_payload(
+                connection,
+                project_id,
+                row["task_type"],
+                row["target_type"],
+                row["target_id"],
+                payload,
+            )
+            new_payload_json = json.dumps(sanitized, allow_nan=False)
+        cursor = connection.execute(
+            "UPDATE ai_suggestions SET mapped_label_id = ?, payload_json = ? WHERE id = ? AND status = 'pending'",
             (new_label_id, new_payload_json, suggestion_id),
         )
+        if cursor.rowcount != 1:
+            raise ApiError(409, "suggestion_already_resolved")
         updated = connection.execute("SELECT * FROM ai_suggestions WHERE id = ?", (suggestion_id,)).fetchone()
         return _serialize_suggestion(updated)
 
@@ -271,26 +327,28 @@ def approve_suggestions(
     *,
     label_override_id: str | None = None,
 ) -> dict[str, Any]:
-    """Apply selected pending suggestions into real annotation tables with strict revision checks.
+    """Atomically apply selected pending suggestions inside a single SQLite write transaction.
 
-    Never overwrites existing manual boxes, polygons, or spans; appends approved items atomically.
-    Refuses stale suggestions whose target_revision no longer matches the current asset/text revision.
+    Strictly validates pending status, target revision, label mapping, and task-specific payload
+    schema. Any concurrent reject/update, revision conflict, invalid payload, or failure before
+    commit rolls back both annotation writes and suggestion status updates together.
     """
-    if not suggestion_ids:
+    unique_ids = list(dict.fromkeys(suggestion_ids))
+    if not unique_ids:
         raise ApiError(422, "invalid_request")
 
-    with connect(database_path, read_only=True, named_rows=True) as connection:
+    with write_transaction(database_path) as connection:
         project = project_row(connection, project_id)
         task_type = project["task_type"]
-        placeholders = ", ".join("?" for _ in suggestion_ids)
+        placeholders = ", ".join("?" for _ in unique_ids)
         rows = connection.execute(
             f"SELECT * FROM ai_suggestions WHERE project_id = ? AND id IN ({placeholders})",
-            (project_id, *suggestion_ids),
+            (project_id, *unique_ids),
         ).fetchall()
         if not rows:
             raise ApiError(404, "suggestion_not_found")
         pending = [dict(r) for r in rows if r["status"] == "pending"]
-        if not pending:
+        if not pending or len(pending) != len(rows):
             raise ApiError(409, "suggestion_already_resolved")
         target_keys = {(r["target_type"], r["target_id"]) for r in pending}
         if len(target_keys) != 1:
@@ -298,13 +356,25 @@ def approve_suggestions(
         target_type, target_id = next(iter(target_keys))
         valid_labels = {row[0] for row in connection.execute("SELECT id FROM labels WHERE project_id = ?", (project_id,))}
 
-    for item in pending:
-        chosen_label = label_override_id or item["mapped_label_id"]
-        if not chosen_label or chosen_label not in valid_labels:
-            raise ApiError(422, "suggestion_label_unmapped")
+        validated_payloads: dict[str, dict[str, Any]] = {}
+        for item in pending:
+            chosen_label = label_override_id or item["mapped_label_id"]
+            if not chosen_label or chosen_label not in valid_labels:
+                raise ApiError(422, "suggestion_label_unmapped")
+            try:
+                raw_payload = json.loads(item["payload_json"])
+            except (TypeError, ValueError) as error:
+                raise ApiError(422, "invalid_annotation_set") from error
+            validated_payloads[item["id"]] = _validate_suggestion_payload(
+                connection,
+                project_id,
+                item["task_type"],
+                item["target_type"],
+                item["target_id"],
+                raw_payload,
+            )
 
-    if target_type == "asset":
-        with connect(database_path, read_only=True, named_rows=True) as connection:
+        if target_type == "asset":
             asset = get_asset_row(connection, project_id, target_id)
             current_rev = asset["revision"]
             if any(item["target_revision"] != current_rev for item in pending):
@@ -313,127 +383,127 @@ def approve_suggestions(
             existing_cls = read_classification(connection, project_id, target_id)
             split = asset["split"]
 
-        if task_type == "image_classification":
-            chosen = label_override_id or pending[0]["mapped_label_id"]
-            if existing_cls is not None and len(pending) > 1:
-                raise ApiError(422, "invalid_annotation_set")
-            saved = save_annotation_set(
-                database_path,
-                project_id,
-                target_id,
-                AnnotationSet(
-                    annotations=[],
-                    classification_label_id=chosen,
-                    status="labeled",
-                    split=split,
-                    base_revision=current_rev,
-                ),
-            )
+            if task_type == "image_classification":
+                chosen = label_override_id or pending[0]["mapped_label_id"]
+                if existing_cls is not None and len(pending) > 1:
+                    raise ApiError(422, "invalid_annotation_set")
+                saved = apply_annotation_set(
+                    connection,
+                    project_id,
+                    target_id,
+                    AnnotationSet(
+                        annotations=[],
+                        classification_label_id=chosen,
+                        status="labeled",
+                        split=split,
+                        base_revision=current_rev,
+                    ),
+                )
+            else:
+                new_boxes = list(existing_boxes)
+                for item in pending:
+                    payload = validated_payloads[item["id"]]
+                    chosen = label_override_id or item["mapped_label_id"]
+                    if item["task_type"] == "polygon_segmentation":
+                        ann = Annotation(
+                            id=uuid4().hex,
+                            label_id=chosen,
+                            x=payload["x"],
+                            y=payload["y"],
+                            width=payload["width"],
+                            height=payload["height"],
+                            points=payload["points"],
+                        )
+                    elif item["task_type"] == "object_detection":
+                        ann = Annotation(
+                            id=uuid4().hex,
+                            label_id=chosen,
+                            x=payload["x"],
+                            y=payload["y"],
+                            width=payload["width"],
+                            height=payload["height"],
+                        )
+                    else:
+                        raise ApiError(422, "invalid_annotation_set")
+                    new_boxes.append(ann)
+                saved = apply_annotation_set(
+                    connection,
+                    project_id,
+                    target_id,
+                    AnnotationSet(
+                        annotations=new_boxes,
+                        classification_label_id=None,
+                        status="labeled",
+                        split=split,
+                        base_revision=current_rev,
+                    ),
+                )
+            new_revision = saved["revision"]
         else:
-            new_boxes = list(existing_boxes)
-            for item in pending:
-                payload = json.loads(item["payload_json"])
-                chosen = label_override_id or item["mapped_label_id"]
-                points = payload.get("points")
-                if points is not None:
-                    min_x, min_y, w, h = polygon_bounds(points)
-                    ann = Annotation(
-                        id=uuid4().hex,
-                        label_id=chosen,
-                        x=min_x,
-                        y=min_y,
-                        width=w,
-                        height=h,
-                        points=points,
-                    )
-                else:
-                    ann = Annotation(
-                        id=uuid4().hex,
-                        label_id=chosen,
-                        x=float(payload["x"]),
-                        y=float(payload["y"]),
-                        width=float(payload["width"]),
-                        height=float(payload["height"]),
-                    )
-                new_boxes.append(ann)
-            saved = save_annotation_set(
-                database_path,
-                project_id,
-                target_id,
-                AnnotationSet(
-                    annotations=new_boxes,
-                    classification_label_id=None,
-                    status="labeled",
-                    split=split,
-                    base_revision=current_rev,
-                ),
-            )
-        new_revision = saved["revision"]
-    else:
-        with connect(database_path, read_only=True, named_rows=True) as connection:
             detail = read_text_detail(connection, project_id, target_id)
             current_rev = detail.revision
             if any(item["target_revision"] != current_rev for item in pending):
                 raise ApiError(409, "suggestion_stale")
 
-        if task_type == "text_classification":
-            chosen = label_override_id or pending[0]["mapped_label_id"]
-            saved_detail = save_text_annotation_set(
-                database_path,
-                project_id,
-                target_id,
-                TextAnnotationSet(
-                    classification_label_id=chosen,
-                    spans=[],
-                    status="labeled",
-                    split=detail.split,
-                    base_revision=current_rev,
-                ),
-            )
-        else:
-            existing_sigs = {(s.label_id, s.start, s.end) for s in detail.spans}
-            new_spans = list(detail.spans)
-            for item in pending:
-                payload = json.loads(item["payload_json"])
-                chosen = label_override_id or item["mapped_label_id"]
-                sig = (chosen, int(payload["start"]), int(payload["end"]))
-                if sig in existing_sigs:
-                    continue
-                existing_sigs.add(sig)
-                new_spans.append(
-                    TextSpan(
-                        id=uuid4().hex,
-                        label_id=chosen,
-                        start=int(payload["start"]),
-                        end=int(payload["end"]),
-                    )
+            if task_type == "text_classification":
+                chosen = label_override_id or pending[0]["mapped_label_id"]
+                saved_detail = apply_text_annotation_set(
+                    connection,
+                    project_id,
+                    target_id,
+                    TextAnnotationSet(
+                        classification_label_id=chosen,
+                        spans=[],
+                        status="labeled",
+                        split=detail.split,
+                        base_revision=current_rev,
+                    ),
                 )
-            saved_detail = save_text_annotation_set(
-                database_path,
-                project_id,
-                target_id,
-                TextAnnotationSet(
-                    classification_label_id=None,
-                    spans=new_spans,
-                    status="labeled",
-                    split=detail.split,
-                    base_revision=current_rev,
-                ),
-            )
-        saved = saved_detail.model_dump()
-        new_revision = saved_detail.revision
+            else:
+                existing_sigs = {(s.label_id, s.start, s.end) for s in detail.spans}
+                new_spans = list(detail.spans)
+                for item in pending:
+                    payload = validated_payloads[item["id"]]
+                    chosen = label_override_id or item["mapped_label_id"]
+                    sig = (chosen, payload["start"], payload["end"])
+                    if sig in existing_sigs:
+                        continue
+                    existing_sigs.add(sig)
+                    new_spans.append(
+                        TextSpan(
+                            id=uuid4().hex,
+                            label_id=chosen,
+                            start=payload["start"],
+                            end=payload["end"],
+                        )
+                    )
+                saved_detail = apply_text_annotation_set(
+                    connection,
+                    project_id,
+                    target_id,
+                    TextAnnotationSet(
+                        classification_label_id=None,
+                        spans=new_spans,
+                        status="labeled",
+                        split=detail.split,
+                        base_revision=current_rev,
+                    ),
+                )
+            saved = saved_detail.model_dump()
+            new_revision = saved_detail.revision
 
-    approved_ids = [item["id"] for item in pending]
-    with write_transaction(database_path) as connection:
-        placeholders = ", ".join("?" for _ in approved_ids)
-        connection.execute(
-            f"UPDATE ai_suggestions SET status = 'approved' WHERE project_id = ? AND id IN ({placeholders})",
+        approved_ids = [item["id"] for item in pending]
+        approved_placeholders = ", ".join("?" for _ in approved_ids)
+        cursor = connection.execute(
+            f"UPDATE ai_suggestions SET status = 'approved' WHERE project_id = ? AND status = 'pending' AND id IN ({approved_placeholders})",
             (project_id, *approved_ids),
         )
+        if cursor.rowcount != len(approved_ids):
+            raise ApiError(409, "suggestion_already_resolved")
         # Keep remaining pending suggestions on the same target aligned with the new revision after this app-applied change
         connection.execute(
             """UPDATE ai_suggestions SET target_revision = ?
                WHERE project_id = ? AND target_type = ? AND target_id = ? AND status = 'pending' AND target_revision = ?""",
             (new_revision, project_id, target_type, target_id, current_rev),
         )
-    return {"approved": len(approved_ids), "target_type": target_type, "target_id": target_id, "revision": new_revision, "saved": saved}
+        return {"approved": len(approved_ids), "target_type": target_type, "target_id": target_id, "revision": new_revision, "saved": saved}

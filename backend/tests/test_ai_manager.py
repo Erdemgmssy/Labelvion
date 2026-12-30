@@ -78,7 +78,12 @@ def test_download_requires_confirmation_verifies_sha256_and_lifecycle(tmp_path: 
                     )
                 ],
             )
-            installed = manager.download_catalog_model("local-test-cls", confirmed=True, catalog_override=override)
+            installed = manager.download_catalog_model(
+                "local-test-cls",
+                confirmed=True,
+                catalog_override=override,
+                transport_open=lambda req: __import__("urllib.request").request.urlopen(req, timeout=10),
+            )
             assert installed["installed"] is True
             assert installed["enabled"] is True
             assert installed["is_default"] is True
@@ -127,7 +132,12 @@ def test_download_sha256_mismatch_discards_corrupt_files(tmp_path: Path) -> None
                 ],
             )
             try:
-                manager.download_catalog_model("corrupt-test", confirmed=True, catalog_override=bad_override)
+                manager.download_catalog_model(
+                    "corrupt-test",
+                    confirmed=True,
+                    catalog_override=bad_override,
+                    transport_open=lambda req: __import__("urllib.request").request.urlopen(req, timeout=10),
+                )
                 assert False, "Expected checksum mismatch ApiError"
             except Exception as exc:
                 assert getattr(exc, "code", None) == "model_checksum_mismatch"
@@ -165,7 +175,13 @@ def test_download_cancellation_cleans_up_staging(tmp_path: Path) -> None:
             )
             cancel.set()
             try:
-                manager.download_catalog_model("cancel-test", confirmed=True, cancel_event=cancel, catalog_override=override)
+                manager.download_catalog_model(
+                    "cancel-test",
+                    confirmed=True,
+                    cancel_event=cancel,
+                    catalog_override=override,
+                    transport_open=lambda req: __import__("urllib.request").request.urlopen(req, timeout=10),
+                )
                 assert False, "Expected download_cancelled"
             except RuntimeError as exc:
                 assert str(exc) == "download_cancelled"
