@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { isServiceReady } from '../api/health';
 import { ProjectDetail, ProjectList } from '../features/Projects';
+import { ModelManager } from '../features/ai/ModelManager';
 import { Editor } from '../features/editor/Editor';
 import { TextEditor } from '../features/text/TextEditor';
 import { parseProjectRoute } from '../features/editor/navigation';
+import { aiMessages } from '../locales/ai';
 import { localeStorageKey, messages, resolveLocale } from '../locales/messages';
 import type { Locale } from '../locales/messages';
 import { applyTheme, resolveTheme, themeStorageKey } from './theme';
@@ -39,6 +41,8 @@ export function App() {
   const guard = useRef<(() => boolean) | null>(null);
   const navigationGuard = useCallback((check: (() => boolean) | null) => { guard.current = check; }, []);
   const text = messages[locale];
+  const aiText = aiMessages[locale];
+  const isModelsRoute = route === '#/models' || route.startsWith('#/models?');
   const { projectId, assetId, textId, context } = parseProjectRoute(route);
 
   useEffect(() => {
@@ -95,7 +99,10 @@ export function App() {
     <div className="app-shell">
       <header className="topbar">
         <div className="topbar-inner">
-          <a href="#/projects" className="brand"><span className="brand-mark" aria-hidden="true">◫</span>OpenLabel</a>
+          <div className="topbar-nav">
+            <a href="#/projects" className="brand"><span className="brand-mark" aria-hidden="true">◫</span>OpenLabel</a>
+            <a href="#/models" className={isModelsRoute ? 'topbar-link active' : 'topbar-link'}>{aiText.navModels}</a>
+          </div>
           <div className="topbar-tools">
             <p role="status" className={`service ${status}`} title={text[status]}><span className="service-indicator" aria-hidden="true" />
               <span className="service-copy">{text[status]}</span></p>
@@ -120,7 +127,8 @@ export function App() {
         </div>
       </header>
       <main className={(assetId || textId) ? 'workspace editor-workspace' : 'workspace'}>
-        {projectId && assetId ? <Editor key={`${projectId}/${assetId}`} projectId={projectId} assetId={assetId}
+        {isModelsRoute ? <ModelManager locale={locale} text={text} />
+          : projectId && assetId ? <Editor key={`${projectId}/${assetId}`} projectId={projectId} assetId={assetId}
           context={context} text={text} locale={locale} navigationGuard={navigationGuard} />
           : projectId && textId ? <TextEditor key={`${projectId}/${textId}`} projectId={projectId} textId={textId}
             context={context} text={text} locale={locale} navigationGuard={navigationGuard} />
