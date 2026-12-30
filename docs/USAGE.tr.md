@@ -75,7 +75,9 @@ Labelvion, Windows ile birlikte gelen **Windows PowerShell 5.1** ve **PowerShell
 - **Nesne tespiti / segmentasyon projeleri:** YOLO Detection, COCO Detection, YOLO Segmentation, COCO Segmentation.
 - **Görüntü sınıflandırma projeleri:** ImageFolder / YOLO Classify (`folder_cls`) ve Sınıflandırma CSV + Görüntüler (`csv_cls`).
 - **Metin projeleri:** Formül enjeksiyonuna karşı korumalı **Metin CSV (`csv_text`)** (`=`, `+`, `-`, `@`, `\t`, `\r` ile başlayan hücreler `'` önekiyle güvenli yazılır) ve sürümlendirilmiş **Labelvion JSON v1.0 (`openlabel_json`)** (`schema_version: "1.0"`, `offset_unit: "unicode_code_point"`, `line_endings: "lf"`).
-- Dışa aktarma ön izlemesi dahil edilen/dışarıda kalan görüntüleri ve kalite bulgularını gösterir; veri değişirse yeni ön izleme istenir.
+- **CSV ve Microsoft Excel notu:** Dışa aktarılan CSV dosyaları Python, pandas ve makine öğrenimi kütüphaneleriyle standart uyum için **UTF-8 ve virgül (`,`) ayırıcılı** (RFC 4180, BOM'suz) üretilir. Türkçe Windows’ta Excel’e çift tıklamak yerine **Veri → Metin/CSV’den** yolunu izleyip **Dosya Kaynağı: 65001: Unicode (UTF-8)** ve **Sınırlayıcı: Virgül** seçerek Türkçe karakterleri ve sütunları hatasız açabilirsin (Not Defteri ve LibreOffice Calc doğrudan UTF-8 açar).
+- **İçe aktarma kapsamı:** Veri seti ZIP içe aktarma `v1.0.0` sürümünde **YOLO Detection** ve **COCO Detection** biçimlerini destekler. Segmentasyon, ImageFolder, CSV ve Labelvion JSON yalnızca dışa aktarma biçimidir.
+- Dışa aktarma ön izlemesi dahil edilen/dışarıda kalan öğeleri ve kalite bulgularını gösterir; veri değişirse yeni ön izleme istenir.
 
 ### Tema ve Dil
 
