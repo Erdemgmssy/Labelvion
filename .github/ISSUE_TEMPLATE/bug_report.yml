@@ -1,0 +1,50 @@
+name: Bug Report
+description: Report a bug or unexpected behavior in OpenLabel
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting a bug! Please do **not** upload private images, datasets, SQLite databases, or sensitive paths.
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Describe the issue clearly and what you expected to happen instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Create a project (task type: ...)
+        2. Import synthetic or sample image
+        3. Click ...
+    validations:
+      required: true
+  - type: dropdown
+    id: task_type
+    attributes:
+      label: Project task type
+      options:
+        - Object detection / Polygon segmentation
+        - Image classification
+        - Dataset import / export
+        - Windows installer / startup scripts
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Windows version, PowerShell version (5.1 or 7.x), and browser.
+      placeholder: "Windows 11 x64, PowerShell 5.1 / 7.x, Chrome"
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Error code or sanitized log excerpt
+      description: Paste any API error code or sanitized stack trace (remove personal paths or data).

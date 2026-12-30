@@ -1,0 +1,24 @@
+name: Feature Request
+description: Suggest a feature or improvement for OpenLabel
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: Describe the dataset workflow or problem you want to solve.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe how you envision this working locally in OpenLabel.
+    validations:
+      required: true
+  - type: checkboxes
+    id: constraints
+    attributes:
+      label: Offline & Privacy Alignment
+      options:
+        - label: This feature can work locally without mandatory cloud services or telemetry.

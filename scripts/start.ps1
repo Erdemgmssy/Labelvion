@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param(
     [switch]$Production,
+    [switch]$OpenBrowser,
     [string]$NodeExecutable
 )
 
@@ -12,6 +13,34 @@ $python = Join-Path $root '.venv\Scripts\python.exe'
 $frontend = Join-Path $root 'frontend'
 $backend = Join-Path $root 'backend'
 . (Join-Path $PSScriptRoot 'process-state.ps1')
+
+function Test-OpenLabelHealth {
+    param([string]$Url)
+
+    try {
+        if ($PSVersionTable.PSVersion.Major -ge 6) {
+            $health = Invoke-RestMethod -Uri "$Url/api/v1/health" -TimeoutSec 2 -NoProxy
+            return ($health.status -eq 'ok' -and $health.database -eq 'ok')
+        }
+        $request = [Net.HttpWebRequest]::Create("$Url/api/v1/health")
+        $request.Timeout = 2000
+        $request.Proxy = [Net.GlobalProxySelection]::GetEmptyWebProxy()
+        $response = $request.GetResponse()
+        try {
+            $reader = New-Object IO.StreamReader($response.GetResponseStream())
+            try {
+                $health = $reader.ReadToEnd() | ConvertFrom-Json
+                return ($health.status -eq 'ok' -and $health.database -eq 'ok')
+            } finally {
+                $reader.Dispose()
+            }
+        } finally {
+            $response.Dispose()
+        }
+    } catch {
+        return $false
+    }
+}
 
 function Assert-PortAvailable {
     param([int]$Port)
@@ -53,24 +82,31 @@ function Wait-OpenLabelHealth {
 
     $timer = [Diagnostics.Stopwatch]::StartNew()
     while ($timer.Elapsed.TotalSeconds -lt 30 -and !$Process.HasExited) {
-        try {
-            $health = Invoke-RestMethod -Uri "$Url/api/v1/health" -TimeoutSec 2 -NoProxy
-            if ($health.status -eq 'ok' -and $health.database -eq 'ok') {
-                return
-            }
-        } catch {
-            Start-Sleep -Milliseconds 250
+        if (Test-OpenLabelHealth -Url $Url) {
+            return
         }
+        Start-Sleep -Milliseconds 250
     }
     throw "OpenLabel did not become ready at $Url. Check the logs in .run."
 }
 
 $lock = Enter-OpenLabelRunLock
 try {
+    $running = $false
     foreach ($record in @(Read-OpenLabelProcesses)) {
         if (Get-OpenLabelProcess $record) {
-            throw 'OpenLabel is already running. Use scripts/stop.ps1 first.'
+            $running = $true
+            break
         }
+    }
+    $targetUrl = if ($Production) { 'http://127.0.0.1:8000' } else { 'http://127.0.0.1:5173' }
+    if ($running) {
+        if ($OpenBrowser -and (Test-OpenLabelHealth -Url $targetUrl)) {
+            Write-Output "OpenLabel is already running at $targetUrl"
+            Start-Process $targetUrl
+            return
+        }
+        throw 'OpenLabel is already running. Use scripts/stop.ps1 first.'
     }
     if (!(Test-Path -LiteralPath $python -PathType Leaf)) {
         throw 'Create the Python virtual environment and install the locked dependencies first.'
@@ -111,6 +147,9 @@ try {
             Wait-OpenLabelHealth -Url $appUrl -Process $frontendProcess
         }
         Write-Output "OpenLabel is ready at $appUrl"
+        if ($OpenBrowser) {
+            Start-Process $appUrl
+        }
     } catch {
         Stop-OpenLabelProcesses -Records $records.ToArray()
         throw

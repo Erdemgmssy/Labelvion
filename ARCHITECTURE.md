@@ -106,9 +106,14 @@ Küme bölmesi, tamamlanmış adayları sürümlü seed ve kalıcı kimlikten he
 - Format üretimi eğitim çerçevesi gerektirmez. `json` ve `zipfile` standart kütüphaneden kullanılır. YOLO YAML çıktısı için sabit alanlar ve JSON ile kaçışlanan sınıf adları kullanılır. Sonraki görev türleri için ayrı dışa aktarma kuralları eklenecek.
 - COCO `annotations/instances_<split>.json` üretir ve `file_name` arşiv köküne göredir. Dışa aktarma belirteci okunan revizyonları, sınıf/kutu durumunu ve kalite bulgularını bağlar. Ön izlemeden sonra veri değişirse yeni plan gerekir. Geometrik ve yapısal kontroller görüntünün içerdiği nesneyi tanımaz; kutu çevreleme doğruluğu görsel incelemeye aittir.
 
-## MVP sonrası genişletmeler
+## MVP sonrası genişletmeler (Aşama 6)
 
-YOLO ve COCO içe aktarıcıları sınıfları, kutuları ve küme bilgilerini aynı proje sözleşmesine dönüştürecek. Perceptual hashing, özdeş dosya tespitinin yanında benzer görüntü adaylarını işaretleyecek. Sınıf dengesizliği ve tutarsız etiket uyarıları, karar için görüntü ve sınıf sayılarıyla birlikte gelişmiş kalite raporunda gösterilecek. Windows kurulum paketi aynı yerel servis ve veri dizini modelini kullanacak.
+- **6.1 İçe aktarım:** YOLO ve COCO Detection ZIP içe aktarıcıları sınıfları, kutuları, negatif örnekleri ve küme bilgilerini aynı proje sözleşmesine dönüştürür.
+- **6.2 Gelişmiş kalite kontrolü (`002_perceptual_hash.sql`):** 64-bit DCT algısal karma (`assets.phash`) ile benzer görüntü çiftleri, kümeler arası veri sızıntısı, sınıf dengesizliği, kullanılmayan/eğitimde eksik sınıflar ve tutarsız etiket uyarıları üretilir.
+- **6.3 Polygon segmentasyonu (`003_polygon_annotations.sql`):** `annotation_polygons` tablosu (`ON DELETE CASCADE`) çokgen köşelerini saklar; kutu sınırlayıcısı `annotations` tablosunda korunur. YOLO Segmentation (`yolo_seg`) ve COCO Segmentation (`coco_seg`) ZIP dışa aktarımı desteklenir.
+- **6.4 Görüntü sınıflandırma (`004_image_classification.sql`):** `projects.task_type` `image_classification` değerini destekler; `asset_classifications` görüntü düzeyi sınıf atamasını tutar. ImageFolder (`folder_cls`) ve CSV (`csv_cls`) ZIP dışa aktarımı desteklenir.
+- **6.5 Arayüz geliştirmeleri:** Kalıcı açık/koyu tema (`openlabel.theme`) ve galeri/editör gezinmesinde `label_id` ile sınıf filtresi eklendi.
+- **6.6 Windows paketleme:** PowerShell 5.1/7+ uyumlu kurulum, yükseltme (otomatik ön yedekleme ile), taşınabilir ZIP paketleme ve çift tıklayarak başlatma/durdurma komutları eklendi.
 
 ## Teknolojiler ve bağımlılıklar
 

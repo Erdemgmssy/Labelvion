@@ -1,86 +1,100 @@
 # OpenLabel
 
-OpenLabel, makine öğrenmesi geliştiricilerinin veri setlerini kendi bilgisayarlarında oluşturması, etiketlemesi, kontrol etmesi ve dışa aktarması için planlanan ücretsiz, açık kaynaklı bir platformdur. İlk hedef, Windows'ta tek kullanıcının yerel görüntülerden bir nesne tespiti veri seti hazırlamasıdır.
+> **Türkçe kullanım kılavuzu:** [docs/USAGE.tr.md](docs/USAGE.tr.md)
 
-Windows altyapısı, proje ve sınıf yönetimi, JPEG/PNG içe aktarma, kutu etiketleme, istatistikler, küme bölme, kalite kontrolü ve YOLO/COCO dışa aktarma hazır. Türkçe ve İngilizce arayüzde eğitim, doğrulama ve isteğe bağlı test kümelerini elle veya oran ve seed ile oluşturabilirsin. OpenLabel [MIT lisanslıdır](LICENSE).
+OpenLabel is a free, MIT-licensed, offline-first dataset annotation platform built for Windows. It runs completely locally—with no paid APIs, cloud accounts, telemetry, Docker, or WSL—so machine learning engineers can build, audit, split, and export vision datasets directly on their own machine.
 
-## İlk sürümde kullanıcı akışı
+## Key Features
 
-1. Bir nesne tespiti projesi oluştur ve sınıfları tanımla.
-2. Bilgisayarından JPG veya PNG görüntüleri seç ve içe alım sonuçlarını incele.
-3. Görüntü üzerinde dikdörtgen kutular çiz, sınıflandır ve gerekirse düzenlemeyi geri al veya yinele. Otomatik kayıt durumunu izle ve yarım kalan taslağı kurtar. Nesne içermeyen görüntüleri negatif örnek olarak işaretle.
-4. Etiketleme ilerlemesi ve sınıf dağılımı grafiklerini incele. Eğitim, doğrulama ve isteğe bağlı test kümelerini elle ata veya oran ve seed ile oluştur.
-5. Veri setini YOLO Detection veya COCO Detection ZIP paketi olarak indir.
+- **Multiple Vision Tasks**
+  - **Object Detection & Polygon Segmentation:** Draw, select, move, and resize bounding boxes (`B`) or draw and edit multi-vertex polygons (`P`) with vertex dragging, midpoint insertion, and vertex removal.
+  - **Image Classification:** Assign image-level classes with click buttons or `1`–`9` keyboard shortcuts, negative examples, and task-specific statistics/exports.
+- **Reliable Local Editing**
+  - Precision SVG coordinate mapping with zoom/pan (`F`, `1:1`, `Space`, mouse wheel), 55-step Undo/Redo (`Ctrl+Z` / `Ctrl+Y`), revision-checked autosave (`409 Conflict` side-by-side resolution), and IndexedDB local draft recovery.
+- **Dataset Quality Control**
+  - Perceptual hashing (64-bit DCT pHash) to detect near-duplicate / similar images.
+  - Cross-split data leakage warnings when similar images land in different splits.
+  - Class imbalance, unused class, missing-from-training, tiny box, heavily overlapping cross-class box, near-duplicate box, and inconsistent similar-image label alerts.
+- **Dataset Import, Splitting & Export**
+  - **Import:** Safely preview and import existing **YOLO Detection** and **COCO Detection** ZIP archives.
+  - **Deterministic Splitting:** Seed-based training / validation / optional test splitting with preview and revision-safe atomic apply.
+  - **Export:** **YOLO Detection**, **COCO Detection**, **YOLO Segmentation**, **COCO Segmentation**, **ImageFolder / YOLO Classify**, and **Classification CSV + Images** ZIP archives.
+- **Accessible Bilingual UI**
+  - Full **English** and **Turkish** interface (including errors, quality reports, and previews), persistent **Light & Dark theme**, and gallery/editor filtering by **status**, **split**, and **class**.
 
-İlk sürüm Türkçe ve İngilizce arayüz, açık tema ve kurulumdan sonra internet bağlantısı olmadan çalışma hedefler. Etiketli YOLO/COCO içe alımı, algısal özetle benzer görüntü bulma (perceptual hashing), sınıf dengesizliği ve tutarsız etiket uyarıları, gelişmiş kalite raporları ve kolay Windows kurulum paketi sonraki aşamalardadır. Yol haritası ayrıca polygon, görüntü sınıflandırma, metin etiketleme, duygu analizi, yerel yapay zekâ, CSV, OpenLabel JSON ve koyu temayı kapsar. İngilizce README, Türkçe dokümantasyon ve katkı dosyaları MVP sonrasına planlandı. Yayından önce OpenLabel adının açık kaynak ekosistemindeki kullanımı araştırılacak.
+## Quick Start on Windows (x64)
 
-## Yerel ortam kontrolü
+OpenLabel works with both **Windows PowerShell 5.1** (built into Windows) and **PowerShell 7+**, without modifying your system execution policy.
 
-29 Aralık 2026 tarihinde proje klasöründe yapılan kontroller.
+### Option A — Easy Windows Install & Double-Click Launch (from a Release Package or Built Checkout)
 
-| Bileşen | Ölçülen durum | Proje kararı |
-| --- | --- | --- |
-| İşletim sistemi | Windows 11 Pro x64, derleme 26300 | İlk platform hedefi Windows x64. |
-| PowerShell | 7.7.1, geçerli yürütme ilkesi `RemoteSigned` | Belgelenen komutlar PowerShell uyumlu olacak. Gerekirse `npm.cmd` ve sanal ortamın Python yürütülebilir dosyası doğrudan çağrılabilecek. |
-| Git | 2.56.0.windows.1 | Yerel depo `main` dalıyla oluşturuldu. |
-| Python ve pip | Varsayılan `python` 3.10.11. `py -3.13` Anaconda üzerinden 3.13.9 açıyor. | Proje `.venv` içinde taşınabilir Python 3.13.17 x64 ve pip 26.2.2 ile doğrulandı. |
-| SQLite | Proje `.venv` içinde SQLite 3.55.0. | Python standart `sqlite3` modülü, doğrulanmış yerel Windows x64 DLL’ini yükler. |
-| Node.js ve npm | Global Node.js 20.19.6, npm 10.8.2 | Bu proje `.tools` altındaki taşınabilir Node.js 24.24.0 ve npm 11.21.3 ile doğrulandı. |
-| C: boş alan | Yaklaşık 131 GiB | Uygulama verisi ve dışa aktarma arşivleri yerel diskte tutulacak. |
+1. Double-click **`Install-OpenLabel.cmd`** (or run `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install-windows.ps1`).
+   - Installs OpenLabel to `%LOCALAPPDATA%\OpenLabel\app` with a project-local Python 3.13.17 runtime and verified SQLite 3.55.0 (`WAL-reset` fix).
+   - Existing user data in `%LOCALAPPDATA%\OpenLabel\data` is **preserved**, and an automatic pre-upgrade backup is created in `%LOCALAPPDATA%\OpenLabel\backups\` whenever an existing database is upgraded.
+   - Pass `-CreateShortcut` to add Start Menu shortcuts.
+2. Double-click **`OpenLabel.cmd`** to start the local service and open `http://127.0.0.1:8000` in your browser.
+3. Double-click **`Stop-OpenLabel.cmd`** to shut down the local backend gracefully.
 
-Node.js 20, Vite 8'in belirtilen asgari sürüm koşulunu karşılasa da destek ömrünü tamamlamış durumda. Python 3.13 desteklenen bir dal. Sürüm seçimi için [Node.js sürüm takvimi](https://nodejs.org/en/about/previous-releases), [Vite 8 gereksinimleri](https://vite.dev/blog/announcing-vite8.html) ve [Python sürüm takvimi](https://devguide.python.org/versions/).
+After initial installation, OpenLabel runs completely **offline** with no outbound network access.
 
-## OpenLabel'i çalıştırma
-
-PowerShell 7 ile proje kökünde çalıştır. Mevcut çalışma alanında `.venv`, proje içi Node.js ve npm bağımlılıkları hazır.
+### Option B — Developer Setup from Source
 
 ```powershell
-.\scripts\start.ps1
-# http://127.0.0.1:5173
-Invoke-RestMethod http://127.0.0.1:5173/api/v1/health -NoProxy
+# 1. Install local Python 3.13.17 + verified SQLite 3.55.0 + locked dependencies
+.\scripts\setup-python.ps1
+
+# 2. Install locked frontend dependencies (Node.js 24.x) and build
+$localNode = Join-Path $PWD '.tools\node-v24.24.0-win-x64'
+if (Test-Path (Join-Path $localNode 'node.exe')) { $env:Path = "$localNode;$env:Path" }
+npm.cmd --prefix frontend ci
+npm.cmd --prefix frontend run build
+
+# 3. Start production mode (http://127.0.0.1:8000) or dev mode (http://127.0.0.1:5173)
+.\scripts\start.ps1 -Production -OpenBrowser
+# or .\scripts\start.ps1
 .\scripts\stop.ps1
 ```
 
-Derlenmiş frontend'i FastAPI üzerinden sunmak için `.\scripts\start.ps1 -Production` komutunu kullan ve `http://127.0.0.1:8000` adresini aç. Bu mod için `frontend/dist` gerekir. Geliştirme modunda kullanılacak başka bir Node.js 24 yürütülebilir dosyası `-NodeExecutable` ile verilebilir. Yerel başlatma kayıtları `.run` altında, uygulama verisi varsayılan olarak `%LOCALAPPDATA%\OpenLabel\data` altında tutulur. Test için `OPENLABEL_DATA_DIR` ortam değişkeniyle ayrı bir dizin seçilebilir. Durdurma sırasında backend’e önce kontrollü kapanma sinyali gönderilir.
-
-### Kutuları etiketleme ve taslaklar
-
-Galeride **Görüntüyü etiketle** ile editörü aç. Sınıf seçip `B` ile kutu çiz, `V` ile kutuları seç ve düzenle. `F` görüntüyü ekrana sığdırır. Space tuşu basılıyken veya el aracıyla görüntüyü kaydırabilirsin. Kısayolların tam listesi editördeki `?` düğmesinde. **Tamamla**, en az bir kutusu olan görüntüyü etiketlendi olarak işaretler. **Negatif örnek** kutuları kaldırmadan önce onay ister.
-
-Otomatik kayıt düzenlemeden sonra yaklaşık 700 ms bekler. `Ctrl+S` ile hemen kaydetmeyi deneyebilirsin. **Kaydedildi** bildirimi sunucu onayından sonra görünür. Çakışmada kayıt durur ve iki sürümü inceleyebilirsin. Kaydedilmemiş taslaklar aynı tarayıcı profili ve adresin IndexedDB alanında tutulur. Geliştirme ve üretim portlarının taslakları ayrıdır. Tarayıcı site verilerini temizlemek yerel taslakları silebilir.
-
-### Veri setini bölme ve ZIP indirme
-
-**Veri Kümesi Bölme** sekmesi %80 eğitim, %20 doğrulama ve %0 test ile açılır. Oranları ve seed’i seçip **Bölmeyi ön izle** ile hangi atamaların değişeceğini kontrol et. Onay verildiğinde yalnız listelenen atamalar değişir. **İstatistikler** kayıtlı sayıları, **Kalite Kontrolü** ise dosya ve etiket yapısındaki bulguları gösterir. Kutunun nesneyi gerçekten çevreleyip çevrelemediğini görsel olarak incele.
-
-**Dışa Aktarma** sekmesinde YOLO Detection veya COCO Detection seç. Bekleyen veya atanmamış görüntüler ve dışlanma nedenleri ön izlemede görünür. Eğitim ve doğrulama kümelerinde tamamlanmış birer görüntü, eğitim kümesinde en az bir geçerli nesne kutusu gerekir. Engelleyici bulgular çözüldüğünde ZIP’i indirebilirsin. YOLO paketi `data.yaml` içerir. COCO paketi, eğitim, doğrulama ve varsa test için `annotations/instances_<küme>.json` dosyalarını içerir.
-
-### Yeni bir çalışma alanı kurma
-
-Windows x64 için `setup-python.ps1`, proje içine Python 3.13.17 ve WAL-reset düzeltmeli SQLite 3.55.0 kurar. Python ve SQLite arşivlerinin özetlerini ve `.venv` içinden yüklenen kütüphanenin kaynak kimliğini doğrular. Eski bir `.venv` varsa onu ayrı bir adla sakladıktan sonra kurulum komutunu çalıştır. Mevcut bir Node.js 24 kullan veya [resmî taşınabilir ZIP](https://nodejs.org/dist/v24.24.0/) dosyasını SHA256 özetiyle karşılaştırıp `.tools\node-v24.24.0-win-x64` altına aç. Komutlar taşınabilir Node sürümünü varsa yalnızca geçerli PowerShell sürecinin `PATH` değerine ekler.
+### Building a Portable Windows Release ZIP
 
 ```powershell
-.\scripts\setup-python.ps1
-
-$localNode = Join-Path $PWD '.tools\node-v24.24.0-win-x64'
-if (Test-Path (Join-Path $localNode 'node.exe')) {
-    $env:Path = "$localNode;$env:Path"
-}
-node --version
-npm.cmd --prefix frontend ci
-npm.cmd --prefix frontend test
 npm.cmd --prefix frontend run build
-
-Push-Location backend
-try { ..\.venv\Scripts\python.exe -m pytest } finally { Pop-Location }
+.\scripts\build-windows-package.ps1
+# Output: dist-package\OpenLabel-windows-x64.zip (+ SHA-256 checksum)
 ```
 
-Otomatik testler kendi geçici veritabanlarını ve sentetik PNG örneğini kullanır. Yedekleme ve geri yükleme adımları ile Windows doğrulamalarının kapsamı [MVP_RELEASE.md](MVP_RELEASE.md) dosyasındadır.
+## Running Tests
 
-## Belgeler
+```powershell
+# Backend tests (pytest)
+Push-Location backend
+try { ..\.venv\Scripts\python.exe -m pytest } finally { Pop-Location }
 
-- [ROADMAP.md](ROADMAP.md) — Açık kaynak araç karşılaştırması, MVP kabul ölçütleri ve geliştirme aşamaları.
-- [PROJECT_STATUS.md](PROJECT_STATUS.md) — Uygulanan özellikler, testler, açık noktalar ve sonraki aşama.
-- [MVP_RELEASE.md](MVP_RELEASE.md) — MVP kabul sonuçları, yerel yedekleme, performans ve yayın öncesi inceleme.
-- [ARCHITECTURE.md](ARCHITECTURE.md) — Klasör planı, veri modeli, API, bağımlılıklar ve veri saklama kararları.
-- [AGENTS.md](AGENTS.md) — Depoda çalışan geliştiriciler ve kodlama ajanları için çalışma kuralları.
+# Frontend tests and production build (Vitest + TypeScript + Vite)
+$localNode = Join-Path $PWD '.tools\node-v24.24.0-win-x64'
+if (Test-Path (Join-Path $localNode 'node.exe')) { $env:Path = "$localNode;$env:Path" }
+npm.cmd --prefix frontend test
+npm.cmd --prefix frontend run build
+.\.venv\Scripts\python.exe -m pip check
+```
+
+## Data Location, Backup & Upgrades
+
+- Default data directory: `%LOCALAPPDATA%\OpenLabel\data` (override with `OPENLABEL_DATA_DIR`).
+- Contains `openlabel.sqlite3`, `media/`, `thumbnails/`, and `tmp/`.
+- Always stop OpenLabel before copying the entire data directory for manual backups. See [MVP_RELEASE.md](MVP_RELEASE.md) and [docs/USAGE.tr.md](docs/USAGE.tr.md) for backup and restore commands.
+- Sequential SQLite schema migrations run automatically on startup and preserve existing projects.
+
+## Documentation
+
+- [docs/USAGE.tr.md](docs/USAGE.tr.md) — Türkçe kurulum, kullanım, yükseltme ve yedekleme kılavuzu.
+- [ARCHITECTURE.md](ARCHITECTURE.md) — Technical architecture, database schema, API contracts, and security boundaries.
+- [ROADMAP.md](ROADMAP.md) — Development roadmap and milestones.
+- [PROJECT_STATUS.md](PROJECT_STATUS.md) — Current stage status, verification log, and open items.
+- [MVP_RELEASE.md](MVP_RELEASE.md) — Release verification report, benchmarks, and naming review.
+- [CONTRIBUTING.md](CONTRIBUTING.md) — Contribution guidelines and testing checklist.
+- [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) — Third-party runtime and dependency licenses.
+
+## License
+
+OpenLabel is licensed under the [MIT License](LICENSE). Third-party runtimes and dependencies retain their own licenses as documented in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

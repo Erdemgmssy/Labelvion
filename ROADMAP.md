@@ -1,6 +1,6 @@
 # OpenLabel geliştirme yol haritası
 
-İlk sürümün hedefi, Windows'ta çalışan bir geliştiricinin yerel JPG/PNG koleksiyonunu kutularla etiketleyip denetlenebilir bir YOLO veya COCO nesne tespiti veri setine dönüştürmesidir. Aşama 5’in yerel sonuçları ve canlı kullanıcı testi onaylandı. Açık Windows kabulü 6.6’ya taşındı. Aşama 6 için yalnızca 6.1 uygulama onayı aldı. [PROJECT_STATUS.md](PROJECT_STATUS.md)
+İlk sürümün hedefi, Windows'ta çalışan bir geliştiricinin yerel JPG/PNG koleksiyonunu kutularla etiketleyip denetlenebilir bir YOLO veya COCO nesne tespiti veri setine dönüştürmesidir. Aşama 5 ve Aşama 6 (6.1–6.6) tamamlandı; Aşama 7 proje sahibinin onayını bekliyor. [PROJECT_STATUS.md](PROJECT_STATUS.md)
 
 ## Açık kaynak araçların değerlendirmesi
 
