@@ -68,6 +68,57 @@ exit 0
     }
     Write-Output 'PASS: StopDelegatesToInstalledTargetWithUnicodePath'
 
+    # 5. stop.ps1 without LABELVION_INSTALL_DIR refuses to claim stopped when port 8000 is still listening
+    $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 8000)
+    $portHeld = $false
+    try {
+        try {
+            $listener.Start()
+            $portHeld = $true
+        } catch {
+            $portHeld = $false
+        }
+        $env:LABELVION_INSTALL_DIR = ''
+        $env:LOCALAPPDATA = $fakeLocalAppData
+        $prevEap = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try {
+            $out = powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $extractedScripts 'stop.ps1') 2>&1
+            $rc = $LASTEXITCODE
+        } finally {
+            $ErrorActionPreference = $prevEap
+        }
+        if ($rc -eq 0) {
+            throw "stop.ps1 falsely exited 0 while port 8000 was listening! Output: $out"
+        }
+        if (($out -join ' ') -notmatch '8000') {
+            throw "Expected port 8000 warning from stop.ps1, got: $out"
+        }
+        Write-Output 'PASS: StopRefusesFalseSuccessWhenPort8000Listening'
+    } finally {
+        if ($portHeld) { $listener.Stop() }
+    }
+
+    # 6. stop.ps1 with no running service reports cleanly without claiming a stopped server from wrong dir
+    if ($portHeld) {
+        $env:LABELVION_INSTALL_DIR = ''
+        $env:LOCALAPPDATA = $fakeLocalAppData
+        $prevEap = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try {
+            $idleOut = (powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $extractedScripts 'stop.ps1') 2>&1) -join ' '
+            $idleRc = $LASTEXITCODE
+        } finally {
+            $ErrorActionPreference = $prevEap
+        }
+        if ($idleRc -ne 0 -or $idleOut -notmatch 'No running Labelvion') {
+            throw "Unexpected idle stop output: rc=$idleRc out=$idleOut"
+        }
+        Write-Output 'PASS: StopIdleReportsNoRunningService'
+    } else {
+        Write-Output 'SKIP: StopIdleReportsNoRunningService (external process already holds port 8000)'
+    }
+
     Write-Output 'ALL_LAUNCHER_PATH_TESTS_PASSED=true'
 } finally {
     $env:LABELVION_INSTALL_DIR = $prevInstallEnv
