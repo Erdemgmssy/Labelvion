@@ -30,3 +30,8 @@ All notable changes to Labelvion are documented in this file.
   - Hardened model download redirect validation (SSRF prevention), max-byte streaming cap, and offline network error reporting (`model_download_network_error`).
   - Added strict image-bounds and code-point-bounds validation on pending suggestion payload edits.
   - Aligned catalog model language metadata with exact upstream Hugging Face model cards and expanded `.gitignore` for local model weights.
+
+### Fixed
+
+- Model updates use a per-model process lock and an atomic swap journal. Recovery reads the on-disk phase. If writing the commit marker fails, it restores the previous model files and SQLite record. If recovery cannot finish, it retains the journal and backup and blocks further changes to that model.
+- The Windows installer writes the recovery plan before moving live files. It verifies the required backups before restoring, restores from copies, and stops a new update when previous recovery cannot be verified. The journal and recoverable backup remain available for a retry. Recovery tests cover interrupted swaps and rollback, a missing primary journal, and a process exit after the commit marker is written.

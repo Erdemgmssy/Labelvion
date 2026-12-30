@@ -1,4 +1,8 @@
+<img src="frontend/public/labelvion.svg" width="64" height="64" alt="Labelvion logosu">
+
 # Labelvion
+
+[![MIT lisansı](docs/badges/mit.svg)](LICENSE) [![Windows 10/11 x64](docs/badges/windows.svg)](#sistem-gereksinimleri)
 
 **Your data. Your labels. Your control.**
 
@@ -14,18 +18,37 @@ Labelvion, görüntü ve metin veri setleri hazırlamak için ücretsiz, MIT lis
 
 ## Özellikler
 
-- Nesne tespiti kutuları, segmentasyon çokgenleri, görüntü ve metin sınıflandırma ve Unicode kod noktası konumlarıyla metin parçası etiketleme.
-- JPG/PNG, YOLO/COCO Detection ZIP ve UTF-8 TXT/CSV içe aktarma. YOLO/COCO, ImageFolder, CSV ve sürümlü Labelvion JSON dışa aktarma. Mevcut `openlabel.text.v1` biçimi uyumludur.
-- Etiketleme ilerlemesi, benzer örnekler, kümeler arası sızıntı ve sınıf dengesi. Seed ile tekrarlanabilir eğitim, doğrulama ve isteğe bağlı test kümeleri.
-- Türkçe ve İngilizce, açık ve koyu tema, revizyon kontrollü otomatik kayıt, yerel taslaklar, geri alma ve yineleme. İsteğe bağlı yerel yapay zekâ önerileri kullanıcı onayıyla etikete dönüşür.
+### Görüntü etiketleme
 
-## Sistem gereksinimleri ve kurulum
+Nesne tespiti kutuları ve segmentasyon çokgenleri çiz veya görüntünün tamamına bir sınıf ata. Düzenlerken yakınlaştırma, klavye kısayolları, geri alma ve yinelemeyi kullan.
+
+### Metin etiketleme
+
+Sınıflandırma, duygu analizi veya metin parçası etiketleme için UTF-8 TXT/CSV içe aktar. Metin parçalarının sınırları Unicode kod noktalarıyla tutulur ve dışa aktarılır.
+
+### Yerel yapay zekâ
+
+İsteğe bağlı ONNX modelleriyle bilgisayarında etiket önerileri üret. Önerileri incele, düzenle veya reddet. Onayladığın öneriler etikete dönüşür ve dışa aktarılabilir.
+
+### Veri seti yönetimi
+
+JPG/PNG ve YOLO/COCO Detection ZIP içe aktar. İlerlemeyi, benzer örnekleri, kümeler arası sızıntıyı ve sınıf dengesini incele. Tekrarlanabilir eğitim, doğrulama ve isteğe bağlı test kümelerini ön izle. YOLO/COCO, ImageFolder, CSV veya sürümlü Labelvion JSON (`openlabel.text.v1`) olarak dışa aktar. Türkçe ve İngilizce arayüzde, açık ve koyu temalarla revizyon kontrollü otomatik kayıt ve yerel taslaklar kullanılabilir.
+
+## Sistem gereksinimleri
 
 Windows 10/11 x64, güncel bir tarayıcı ve Windows PowerShell 5.1 veya PowerShell 7 gerekir. Kurulum betiği proje içine Python 3.13.17, doğrulanmış SQLite 3.55.0 ve sabitlenmiş bağımlılıkları kurar. Kaynaktan derleme için Node.js 24.x gerekir. Temiz ve ağsız ayrı Windows kabulü bekliyor.
 
-Windows paketini açıp `Install-Labelvion.cmd` çalıştır. Kurulum dizinindeki `Labelvion.cmd` arayüzü `http://127.0.0.1:8000` adresinde açar. Kapatmak için `Stop-Labelvion.cmd` kullan.
+## Kurulum
 
-Kaynaktan kurmak için PowerShell’de:
+### Windows paketinden
+
+1. Elinde `Labelvion-windows-x64.zip` varsa dosyaları bir klasöre çıkar.
+2. `Install-Labelvion.cmd` dosyasını çalıştır ve betiğin gösterdiği kurulum dizinini not et.
+3. O dizinden `Labelvion.cmd` dosyasını aç. Uygulama `http://127.0.0.1:8000` adresinde açılır. Uygulamayı durdurmak için `Stop-Labelvion.cmd` kullan.
+
+### Kaynaktan
+
+Node.js 24.x kurduktan sonra proje kökünde PowerShell ile şu komutları çalıştır.
 
 ```powershell
 .\scripts\setup-python.ps1
@@ -34,13 +57,34 @@ npm.cmd --prefix frontend run build
 .\scripts\start.ps1 -Production
 ```
 
-Bir proje aç, sınıfları ekle ve dosyaları içe aktar. Veri setini etiketle, istatistikleri ve kalite uyarılarını incele. Küme bölmesini ve dışa aktarmayı ön izle. [Ayrıntılı kullanım kılavuzu](docs/USAGE.tr.md)
+## Hızlı başlangıç
+
+1. Proje oluştur ve görüntü veya metin etiketleme görevini seç.
+2. Sınıfları ekle ve göreve uygun görüntüleri, tespit ZIP’ini veya metin dosyalarını içe aktar.
+3. Örnekleri editörde etiketle. Yapay zekâ önerileri kullanıyorsan saklamak istediklerini inceleyip onayla.
+4. İstatistik, kalite kontrolü veya küme bölme ekranında veri setini incele. İndirmeden önce dışa aktarımı ön izle.
+
+[Ayrıntılı kullanım kılavuzu](docs/USAGE.tr.md)
+
+### OpenLabel’dan yükseltme
 
 Yeni kurulumun varsayılanı `%LOCALAPPDATA%\Labelvion` dizinidir. Mevcut OpenLabel kurulumu yerinde yükseltilebilir. Yeni Labelvion veritabanı yoksa mevcut OpenLabel veri dizini kullanılır. Eski başlatıcılar, veritabanı adı ve tarayıcı taslak anahtarları uyumludur. Özel dizinler `LABELVION_DATA_DIR` ve `LABELVION_MODELS_DIR` ile seçilebilir. Eski `OPENLABEL_*` dizin ayarları da geçerlidir. Yükseltmeden önce uygulamayı durdurup tüm veri dizinini ve varsa özel model dizinini yedekle.
 
-## Modeller ve çevrimdışı çalışma
+## Hazır modeller
 
-Model Yöneticisi, tespit için RT-DETR, segmentasyon için MobileSAM ve SAM 2.1, görüntü sınıflandırma için MobileNetV3, metin için çok dilli MiniLM XNLI, BERT NER ve duygu analizi modellerini sunar. Uyumlu ve bağımsız ONNX dosyaları yerelden eklenebilir. CPU ile çıkarım yapılabilir. DirectML ve CUDA için uyumlu çalışma zamanı ve donanım gerekir. [Yapay zekâ kılavuzu](docs/AI_GUIDE.tr.md) · [Model ve bağımlılık lisansları](THIRD_PARTY_NOTICES.md)
+| Model | Görev | Model ağırlığı lisansı |
+| --- | --- | --- |
+| RT-DETR R18VD (INT8) | Nesne tespiti | Apache-2.0 |
+| MobileSAM ViT-Tiny | Nokta veya kutu ile yönlendirilen görüntü segmentasyonu | Apache-2.0 |
+| SAM 2.1 Hiera Tiny (INT8) | Nokta veya kutu ile yönlendirilen görüntü segmentasyonu | Apache-2.0 |
+| MobileNetV3 Small (ImageNet-1K) | Görüntü sınıflandırma | Apache-2.0 |
+| Multilingual MiniLMv2 XNLI (INT8) | Örnek gerektirmeyen metin sınıflandırma (zero-shot) | MIT |
+| Multilingual BERT NER (INT8) | Adlandırılmış varlıklar için metin parçası önerisi | AFL-3.0 |
+| Multilingual DistilBERT Sentiment (INT8) | Duygu sınıflandırma | Apache-2.0 |
+
+Model Yöneticisi’nde modeli seçip indirmeyi onayla. Uyumlu, bağımsız ONNX dosyalarını elindeki dosyalardan da ekleyebilirsin. CPU ile çıkarım yapılabilir. DirectML ve CUDA için uyumlu çalışma zamanı ve donanım gerekir. [Yapay zekâ kılavuzu](docs/AI_GUIDE.tr.md) · [Model kaynakları ve lisansları](THIRD_PARTY_NOTICES.md)
+
+## Çevrimdışı çalışma
 
 İlk kurulum bağlantı gerektirebilir. Kurulumdan sonra etiketleme, kalite denetimi ve dışa aktarım çevrimdışı çalışır. Önceden kurulmuş modellerin çıkarımı da yereldir. İsteğe bağlı model indirmesi açık onay ve SHA-256 doğrulaması gerektirir.
 

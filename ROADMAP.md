@@ -21,7 +21,7 @@ Karşılaştırma, projelerin depoları ve belgeleri üzerinden yapıldı. Kurul
 - **Türkçe ve İngilizce uçtan uca akış.** Menülerin yanı sıra içe alım sonuçları, kalite uyarıları ve dışa aktarma ön izlemesi de çevrilecek. Aynı kabul senaryosunu iki dilde çalıştır.
 - **Dışa aktarmadan önce veri setini anlama.** Sınıf ve küme dağılımını, negatif örnekleri ve dışarıda kalacak görüntüleri göster. Aynı proje görünümünden iki kez üretilen çıktıların dosya içeriklerini ve sınıf eşlemesini karşılaştır.
 
-## MVP kapsamı ve kabul ölçütleri
+## İlk MVP kapsamı ve kabul ölçütleri
 
 | Alan | Kapsam | Kabul ölçütü |
 | --- | --- | --- |
@@ -32,9 +32,11 @@ Karşılaştırma, projelerin depoları ve belgeleri üzerinden yapıldı. Kurul
 | Dışa aktarma | YOLO Detection ve COCO Detection ZIP arşivi. | Aynı sentetik veri setinden üretilen iki formatta görüntüler, negatif örnekler ve kutular beklenen kümelere gider. Koordinatlar ve sınıf eşlemesi format kontrolünü geçer. |
 | Windows ve çevrim dışı çalışma | Yerel adres, Türkçe/İngilizce arayüz, açık tema ve yerel saklama. | 6.6’da ayrı temiz Windows’ta kurulum sonrası sistem ağı kapalıyken proje oluşturma, içe alım, çizim, yeniden başlatma ve dışa aktarma tamamlanır. Dil değiştirildiğinde kullanıcı etiket adları korunur. |
 
-Sonraki sürümlere polygon segmentasyonu, görüntü sınıflandırma, metin etiketleme, duygu analizi, yerel otomatik etiketleme, YOLO/COCO içe alımı, gelişmiş kalite kontrolleri, CSV ve Labelvion JSON, koyu tema ve kolay Windows kurulum paketi ayrıldı. Çok kullanıcılı çalışma ve bulut senkronizasyonu mevcut yol haritasının kapsamı dışındadır.
+Bu tablo ilk MVP sınırını kaydeder. Polygon segmentasyonu, görüntü sınıflandırma, metin etiketleme, duygu analizi, yerel yapay zekâ, YOLO/COCO içe aktarımı, gelişmiş kalite kontrolleri, CSV ve Labelvion JSON, koyu tema ve Windows paketi sonraki tamamlanan aşamalara dahildir.
 
-## Uygulama sırası
+## Tamamlanan geliştirme aşamaları (0–8)
+
+Tablo geliştirme sırasında kullanılan teslim ve kabul ölçütlerini kaydeder. Güncel yayın doğrulaması ayrı belgelenir. [Yayın hazırlığı](RELEASE_PREPARATION.md)
 
 | Aşama | Teslimat | Tamamlanma koşulu |
 | --- | --- | --- |
@@ -66,4 +68,15 @@ Sonraki sürümlere polygon segmentasyonu, görüntü sınıflandırma, metin et
 | 8.7 · CPU/GPU, performans ve genişletilebilirlik | Zorunlu CPU + isteğe bağlı DirectML/CUDA seçimi ve güvenli CPU dönüşü, LRU bellek sınırı (`max_loaded_models`), arka plan iş iptali, OOM koruması ve geliştirici adaptör belgeleri. | Model boşaltma, LRU tahliye, iptal ve `507 ai_out_of_memory` davranışı testlerle doğrulanır. |
 | 8.8 · Güvenlik, gerçek çıkarım, test ve dokümantasyon | 6 gerçek Hugging Face ONNX modeliyle çevrimdışı CPU çıkarımı, 89 backend + 43 frontend testi, Chrome TR/EN açık/koyu ekran görüntüleri ve tüm kullanım/geliştirici/lisans belgeleri. | Gerçek modeller SHA-256 doğrulayıp çevrimdışı çıkarım üretir; tüm regresyonlar, `tsc`, Vite build ve `pip check` geçer. |
 
-Test örnekleri proje için sentetik olarak üretilecek. Bu aşamada harici veri seti veya örnek varlık indirilmedi. İleride harici örnek kullanımı gerekirse kaynağı, lisansı, atıf koşulları ve yeniden dağıtım izni [AGENTS.md](AGENTS.md) uyarınca kaydedilecek.
+Testlerde sentetik örnekler önceliklidir. Harici örnek gerektiğinde kaynak, lisans, atıf ve yeniden dağıtım izni çalışma kurallarına göre kaydedilir. [AGENTS.md](AGENTS.md)
+
+## v1.0.0 yayın kabulü
+
+Yerel yayın hazırlığı **CONDITIONAL READY** durumunda. Ayrı temiz Windows ortamında sistem ağı kapalı kabul ve proje sahibinin yayın kararı açık. GitHub Actions yapılandırıldı ve GitHub’da henüz çalıştırılmadı. [Yayın hazırlığı](RELEASE_PREPARATION.md)
+
+## Gelecekte değerlendirilebilecek çalışmalar
+
+- Farklı tarayıcılarda ve ekran okuyucularla erişilebilirlik doğrulamasının kapsamını genişletme.
+- Ek GPU ve özel ONNX model uyumluluğu örnekleriyle test kapsamını genişletme.
+
+Bu maddelerin takvimi veya geliştirme onayı bulunmuyor.

@@ -1,4 +1,8 @@
+<img src="frontend/public/labelvion.svg" width="64" height="64" alt="Labelvion logo">
+
 # Labelvion
+
+[![MIT License](docs/badges/mit.svg)](LICENSE) [![Windows 10/11 x64](docs/badges/windows.svg)](#system-requirements)
 
 **Your data. Your labels. Your control.**
 
@@ -14,10 +18,21 @@ Labelvion is a free, MIT-licensed Windows application for preparing image and te
 
 ## Features
 
-- Draw object detection boxes and segmentation polygons, assign image and text classes, or annotate text spans with Unicode code-point offsets.
-- Import JPG/PNG, YOLO/COCO detection ZIPs and UTF-8 TXT/CSV. Export YOLO/COCO, ImageFolder, CSV and versioned Labelvion JSON. The existing `openlabel.text.v1` data format remains compatible.
-- Review annotation progress, similar items, split leakage and class balance. Preview deterministic train/validation/optional test splits.
-- Work in English or Turkish with light and dark themes, revision-checked autosave, local drafts and undo/redo. Review and approve optional local AI suggestions before they become annotations.
+### Image annotation
+
+Draw object detection boxes and segmentation polygons, or assign a class to the whole image. Use zoom, keyboard shortcuts, and undo/redo while editing.
+
+### Text annotation
+
+Import UTF-8 TXT/CSV for classification, sentiment labeling or span annotation. Span offsets use Unicode code points so text stays aligned across the editor and export.
+
+### Local AI
+
+Use optional ONNX models to generate suggestions on your computer. Review, edit or reject predictions. Approved suggestions become annotations and can be exported.
+
+### Dataset management
+
+Import JPG/PNG and YOLO/COCO detection ZIPs. Review annotation progress, related examples, split leakage and class balance. Preview reproducible training, validation and optional test splits. Export YOLO/COCO, ImageFolder, CSV or versioned Labelvion JSON (`openlabel.text.v1`). Both language options and themes support revision-checked autosave and local drafts.
 
 ## System requirements
 
@@ -25,11 +40,17 @@ Labelvion is a free, MIT-licensed Windows application for preparing image and te
 - The setup script installs project-local Python 3.13.17, the verified SQLite 3.55.0 runtime and locked dependencies. Building from source also requires Node.js 24.x.
 - AI is optional. CPU inference uses ONNX Runtime. DirectML or CUDA requires a compatible runtime and hardware. Model sizes and hardware guidance are available in the Model Manager and [AI guide](docs/AI_GUIDE.md).
 
-## Install and use
+## Installation
 
-From an extracted Windows package, run `Install-Labelvion.cmd`, then open `Labelvion.cmd` from the installation folder. The production UI opens at `http://127.0.0.1:8000`. Use `Stop-Labelvion.cmd` to stop it.
+### From a Windows package
 
-To build from source in PowerShell, run:
+1. Extract `Labelvion-windows-x64.zip` if you have a copy of the package.
+2. Run `Install-Labelvion.cmd` and note the installation directory printed by the installer.
+3. From that directory, open `Labelvion.cmd`. The app opens at `http://127.0.0.1:8000`. Use `Stop-Labelvion.cmd` to stop it.
+
+### From a source checkout
+
+Install Node.js 24.x and run these commands from the repository root in PowerShell.
 
 ```powershell
 .\scripts\setup-python.ps1
@@ -38,13 +59,34 @@ npm.cmd --prefix frontend run build
 .\scripts\start.ps1 -Production
 ```
 
-Create a project, add classes, import data and annotate in the editor. Use Statistics, Quality Control and Dataset Split to review the dataset. Choose an exporter and check its preview before downloading. See the [Turkish step-by-step guide](docs/USAGE.tr.md).
+## Quick start
+
+1. Create a project and choose an image or text annotation task.
+2. Add classes and import images, a detection ZIP, or text files for that task.
+3. Annotate items in the editor. If you use AI suggestions, review and approve the ones you want to keep.
+4. Open Statistics, Quality Control or Dataset Split to check the dataset. Preview the export before downloading it.
+
+[Step-by-step guide in Turkish](docs/USAGE.tr.md)
+
+### Upgrading from OpenLabel
 
 New installations default to `%LOCALAPPDATA%\Labelvion`. An existing OpenLabel installation can be upgraded in place. The installer and backend use the legacy data directory when it contains the existing workspace and a new Labelvion database has not been created. The database filename, browser draft keys and legacy launchers remain compatible. Set `LABELVION_DATA_DIR` or `LABELVION_MODELS_DIR` for custom paths. Existing `OPENLABEL_DATA_DIR` and `OPENLABEL_MODELS_DIR` settings remain accepted. Before an upgrade, stop the app and back up the complete data directory and custom model directory if used.
 
-## Supported models and offline use
+## Ready-to-download models
 
-The optional catalog includes RT-DETR for detection, MobileSAM and SAM 2.1 for prompt-based segmentation, MobileNetV3 for image classification, multilingual MiniLM XNLI for text classification, multilingual BERT for NER, and a multilingual sentiment classifier. Supported self-contained ONNX models can also be imported locally. Licenses and source attribution are listed per model. [AI guide](docs/AI_GUIDE.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+| Model | Task | Weight license |
+| --- | --- | --- |
+| RT-DETR R18VD (INT8) | Object detection | Apache-2.0 |
+| MobileSAM ViT-Tiny | Point- or box-prompted image segmentation | Apache-2.0 |
+| SAM 2.1 Hiera Tiny (INT8) | Point- or box-prompted image segmentation | Apache-2.0 |
+| MobileNetV3 Small (ImageNet-1K) | Image classification | Apache-2.0 |
+| Multilingual MiniLMv2 XNLI (INT8) | Zero-shot text classification | MIT |
+| Multilingual BERT NER (INT8) | Named entity span suggestions | AFL-3.0 |
+| Multilingual DistilBERT Sentiment (INT8) | Sentiment classification | Apache-2.0 |
+
+Select a model in Model Manager and confirm its download. You can also import a supported self-contained ONNX model from disk. [AI setup guide](docs/AI_GUIDE.md) · [Model sources and licenses](THIRD_PARTY_NOTICES.md)
+
+## Offline use
 
 Setup may require an internet connection. Dataset editing, quality checks, exports and inference with installed models run offline. Model downloads are optional, require confirmation and verify SHA-256. A cloud account, API key, and telemetry service are not required.
 
