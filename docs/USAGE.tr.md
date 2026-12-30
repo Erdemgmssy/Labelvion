@@ -82,6 +82,12 @@ OpenLabel, Windows ile birlikte gelen **Windows PowerShell 5.1** ve **PowerShell
 - Üst çubuktan **Açık / Koyu tema** geçişi yapılabilir; tercih tarayıcıda kalıcı olarak saklanır.
 - **Türkçe / English** dil seçimi tüm menüleri, uyarıları ve hata iletilerini günceller; kullanıcı tarafından tanımlanan proje ve sınıf adları korunur.
 
+### İsteğe Bağlı Yerel Yapay Zekâ Otomatik Etiketleme
+
+- Üst çubuktaki **Yapay Zekâ Modelleri** (`#/models`) ekranından çevrimdışı hazır kataloğu inceleyebilir, açık onay ve SHA-256 doğrulamasıyla yerel ONNX modelleri indirebilir veya kendi `.onnx` modelini ekleyebilirsin.
+- Görüntü Editörü, Metin Editörü, Galeri ve Metin Listesi ekranlarında tekli veya toplu öneri üretebilirsin. Onaylanmamış yapay zekâ önerileri kesikli çizgiyle ayrılır ve sen onaylamadan kalıcı etiketlere ya da dışa aktarımlara girmez.
+- Ayrıntılı kurulum, model kataloğu, özel ONNX ekleme, donanım gereksinimleri ve sorun giderme için [docs/AI_GUIDE.tr.md](AI_GUIDE.tr.md) belgesine bak.
+
 ## 3. Yedekleme ve Geri Yükleme
 
 Kullanıcı verileri varsayılan olarak `%LOCALAPPDATA%\OpenLabel\data` konumundadır (`OPENLABEL_DATA_DIR` ile değiştirilebilir). Yedek almadan önce `Stop-OpenLabel.cmd` veya `.\scripts\stop.ps1` ile servisi durdur ve tüm veri klasörünü (`openlabel.sqlite3`, `-wal`/`-shm` dosyaları, `media/`, `thumbnails/`) birlikte kopyala. Ayrıntılı komutlar [MVP_RELEASE.md](../MVP_RELEASE.md) belgesindedir.

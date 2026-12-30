@@ -21,6 +21,11 @@ OpenLabel is a free, MIT-licensed, offline-first dataset annotation platform bui
   - **Import:** Safely preview and import **YOLO Detection** / **COCO Detection** ZIP archives and **UTF-8 TXT / CSV** text files (multi-file drag-and-drop, line/document modes, CSV column selection, deduplication).
   - **Deterministic Splitting:** Seed-based training / validation / optional test splitting with preview and revision-safe atomic apply.
   - **Export:** **YOLO Detection**, **COCO Detection**, **YOLO Segmentation**, **COCO Segmentation**, **ImageFolder / YOLO Classify**, **Classification CSV + Images**, formula-injection-safe **Text CSV**, and versioned **OpenLabel JSON (`v1.0`)** ZIP archives.
+- **Optional Local AI Auto-Labeling (ONNX Runtime)**
+  - **Modular Architecture:** Built around a versioned manifest schema (`1.0`), pluggable `ModelAdapter` registry, bounded LRU session cache, background job runner, and unified `ai_suggestions` review workflow. Runs 100% locally with zero paid APIs, keys, cloud accounts, or telemetry.
+  - **Model Manager (`#/models`):** Browse the verified 7-model ready catalog offline (`RT-DETR`, `MobileSAM`, `SAM 2.1`, `MobileNetV3`, `Multilingual MiniLM XNLI`, `Multilingual BERT NER`, `Multilingual Sentiment`), download only after explicit user confirmation with SHA-256 verification and cancel support, enable/disable/set default/delete, or import your own self-contained `.onnx` model with automated security checks and controlled test inference.
+  - **Human-in-the-Loop Safety:** Pending AI suggestions appear visually distinct (dashed outlines/highlights), never overwrite manual labels, never enter exports until approved, and block stale-revision applications (`409 suggestion_stale`).
+  - **Hardware Control:** Mandatory CPU support with optional Windows DirectML/CUDA selection, safe CPU fallback, memory limit (`max_loaded_models`), and explicit model unloading.
 - **Accessible Bilingual UI**
   - Full **English** and **Turkish** interface (including errors, quality reports, and previews), persistent **Light & Dark theme**, and gallery/editor filtering by **status**, **split**, and **class**.
 
@@ -90,6 +95,8 @@ npm.cmd --prefix frontend run build
 ## Documentation
 
 - [docs/USAGE.tr.md](docs/USAGE.tr.md) — Türkçe kurulum, kullanım, yükseltme ve yedekleme kılavuzu.
+- [docs/AI_GUIDE.md](docs/AI_GUIDE.md) / [docs/AI_GUIDE.tr.md](docs/AI_GUIDE.tr.md) — Optional local AI auto-labeling, Model Manager, custom ONNX import, licenses, hardware requirements, and troubleshooting.
+- [docs/AI_MANIFEST_SCHEMA.md](docs/AI_MANIFEST_SCHEMA.md) & [docs/AI_ADAPTER_DEVELOPMENT.md](docs/AI_ADAPTER_DEVELOPMENT.md) — Versioned manifest schema (`1.0`) and developer guide for adding new model adapters.
 - [ARCHITECTURE.md](ARCHITECTURE.md) — Technical architecture, database schema, API contracts, and security boundaries.
 - [ROADMAP.md](ROADMAP.md) — Development roadmap and milestones.
 - [PROJECT_STATUS.md](PROJECT_STATUS.md) — Current stage status, verification log, and open items.
