@@ -82,11 +82,20 @@ def create_app(
     index_path = frontend_directory / "index.html"
     if index_path.is_file():
         app.mount("/assets", StaticFiles(directory=frontend_directory / "assets"), name="assets")
-        logo_path = frontend_directory / "labelvion.svg"
-        if logo_path.is_file():
-            @app.get("/labelvion.svg", include_in_schema=False)
-            def logo() -> FileResponse:
-                return FileResponse(logo_path, media_type="image/svg+xml")
+        brand_assets = {
+            "/labelvion.svg": ("labelvion.svg", "image/svg+xml"),
+            "/labelvion-light.svg": ("labelvion-light.svg", "image/svg+xml"),
+            "/labelvion-dark.svg": ("labelvion-dark.svg", "image/svg+xml"),
+            "/labelvion.ico": ("labelvion.ico", "image/x-icon"),
+            "/favicon-32.png": ("favicon-32.png", "image/png"),
+            "/apple-touch-icon.png": ("apple-touch-icon.png", "image/png"),
+        }
+        for route_path, (filename, media_type) in brand_assets.items():
+            asset_path = frontend_directory / filename
+            if asset_path.is_file():
+                def _serve_asset(p: Path = asset_path, mt: str = media_type) -> FileResponse:
+                    return FileResponse(p, media_type=mt)
+                app.add_api_route(route_path, _serve_asset, methods=["GET"], include_in_schema=False)
 
         @app.get("/", include_in_schema=False)
         def index() -> FileResponse:

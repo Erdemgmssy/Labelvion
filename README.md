@@ -1,4 +1,8 @@
-<img src="frontend/public/labelvion.svg" width="64" height="64" alt="Labelvion logo">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/labelvion-logo-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/brand/labelvion-logo-light.svg">
+  <img src="docs/brand/labelvion-logo-light.svg" width="320" alt="Labelvion — Your data. Your labels. Your control.">
+</picture>
 
 # Labelvion
 

@@ -101,7 +101,7 @@ export function App() {
       <header className="topbar">
         <div className="topbar-inner">
           <div className="topbar-nav">
-            <a href="#/projects" className="brand"><img className="brand-mark" src="/labelvion.svg" alt="" />Labelvion</a>
+            <a href="#/projects" className="brand"><img className="brand-mark" src="/labelvion-dark.svg" alt="" />Labelvion</a>
             <a href="#/models" className={isModelsRoute ? 'topbar-link active' : 'topbar-link'}>{aiText.navModels}</a>
           </div>
           <div className="topbar-tools">
