@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { datasetMessages } from './dataset';
+import { editorMessages } from './editor';
+import { messages } from './messages';
 import { displayLabelName, textMessages } from './text';
 
 describe('text localization and sentiment template display', () => {
@@ -13,5 +16,22 @@ describe('text localization and sentiment template display', () => {
     expect(displayLabelName('Positive', 'en', 'sentiment_analysis')).toBe('Positive');
     expect(displayLabelName('Çok Olumlu', 'tr', 'sentiment_analysis')).toBe('Çok Olumlu');
     expect(displayLabelName('Positive', 'tr', null)).toBe('Positive');
+  });
+
+  it('avoids image-only wording in shared split, quality, export, and text editor strings', () => {
+    for (const locale of ['en', 'tr'] as const) {
+      expect(datasetMessages[locale].textItem.length).toBeGreaterThan(0);
+      expect(editorMessages[locale].textState).not.toMatch(/image|görüntü/i);
+      for (const value of [
+        datasetMessages[locale].settingsHint,
+        datasetMessages[locale].eligible,
+        datasetMessages[locale].excludedPending,
+        datasetMessages[locale].issue.empty_train,
+        datasetMessages[locale].issue.empty_val,
+        messages[locale].errors.split_too_small,
+      ]) {
+        expect(value).not.toMatch(/\bimage|\bgörüntü/i);
+      }
+    }
   });
 });

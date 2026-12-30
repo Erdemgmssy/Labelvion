@@ -11,7 +11,7 @@ const fields = { train: 'trainRatio', val: 'valRatio', test: 'testRatio', seed: 
 type Field = keyof typeof fields;
 const defaults: Record<Field, string> = { train: '80', val: '20', test: '0', seed: '42' };
 
-export function Split({ projectId, text, data, onApplied }: DatasetProps & { onApplied: () => void }) {
+export function Split({ projectId, text, data, isText = false, onApplied }: DatasetProps & { onApplied: () => void }) {
   const endpoint = `${projectPath(projectId)}/splits`;
   const [inputs, setInputs] = useState(defaults);
   const [preview, setPreview] = useState<{ plan: SplitPlan; settings: SplitSettings }>();
@@ -94,9 +94,9 @@ export function Split({ projectId, text, data, onApplied }: DatasetProps & { onA
         <h3>{data.changes}</h3>
         <PagedRows key={preview.plan.token} rows={preview.plan.changes} text={text} data={data}>{(rows) =>
           <div className="dataset-table-wrap"><table className="dataset-table"><thead><tr>
-            <th scope="col">{data.image}</th><th scope="col">{data.before}</th><th scope="col">{data.after}</th>
+            <th scope="col">{isText ? data.textItem : data.image}</th><th scope="col">{data.before}</th><th scope="col">{data.after}</th>
           </tr></thead><tbody>{rows.map((row) => <tr key={row.id}>
-            <th scope="row"><ImageLink projectId={projectId} assetId={row.id} name={row.name} /></th>
+            <th scope="row"><ImageLink projectId={projectId} assetId={row.id} name={row.name} isText={isText} /></th>
             <td>{text[row.previous]}</td><td>{text[row.next]}</td>
           </tr>)}</tbody></table></div>}
         </PagedRows>

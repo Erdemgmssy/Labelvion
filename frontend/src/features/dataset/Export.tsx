@@ -78,7 +78,7 @@ export function Export({ projectId, text, data, locale = 'tr', isText, template 
     <section className="panel dataset-panel"><h2>{data.excluded} ({result.excluded.length})</h2>
       {result.excluded.length === 0 ? <p className="muted">{data.noExcluded}</p> : <PagedRows rows={result.excluded} text={text} data={data}>{(rows) =>
         <div className="dataset-table-wrap"><table className="dataset-table"><thead><tr>
-          <th scope="col">{data.image}</th><th scope="col">{data.reason}</th>
+          <th scope="col">{textProject ? data.textItem : data.image}</th><th scope="col">{data.reason}</th>
         </tr></thead><tbody>{rows.map((row) => <tr key={row.id}>
           <th scope="row"><ImageLink projectId={projectId} assetId={row.id} name={row.name} isText={textProject} /></th>
           <td>{row.reasons.map((reason) => issueText(data, reason)).join(' · ')}</td>
