@@ -6,10 +6,11 @@ import { Dialog } from '../app/Dialog';
 import { RequestError } from '../app/RequestError';
 import { useQuery } from '../app/useQuery';
 import { errorMessage } from '../locales/messages';
-import type { Messages } from '../locales/messages';
+import type { Locale, Messages } from '../locales/messages';
+import { displayLabelName } from '../locales/text';
 import { labelColor } from './editor/colors';
 
-export function Labels({ projectId, text }: { projectId: string; text: Messages }) {
+export function Labels({ projectId, text, locale = 'tr', template }: { projectId: string; text: Messages; locale?: Locale; template?: string | null }) {
   const url = `${projectPath(projectId)}/labels`;
   const labels = useQuery<Label[]>(url);
   const [name, setName] = useState('');
@@ -55,7 +56,8 @@ export function Labels({ projectId, text }: { projectId: string; text: Messages 
       <ul className="class-list">
         {labels.data?.map((label) => (
           <li key={label.id}>
-            <span className="class-name"><span className="class-dot" style={{ background: labelColor(label.id, label.sort_order) }} aria-hidden="true" />{label.name}</span>
+            <span className="class-name"><span className="class-dot" style={{ background: labelColor(label.id, label.sort_order) }} aria-hidden="true" />
+              {displayLabelName(label.name, locale, template)}</span>
             <div className="actions">
               <button type="button" disabled={busy} onClick={() => { setError(''); setEditingName(label.name); setActive({ mode: 'rename', label }); }}>{text.rename}</button>
               <button className="danger-text" type="button" disabled={busy} onClick={() => { setError(''); setActive({ mode: 'delete', label }); }}>{text.delete}</button>

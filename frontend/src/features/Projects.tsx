@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { errorCode, isTextTask, projectPath, projectsPath, write } from '../api/workspace';
-import type { Project, TaskType } from '../api/workspace';
+import type { Project, ProjectTemplate, TaskType } from '../api/workspace';
 import { Dialog } from '../app/Dialog';
 import { RequestError } from '../app/RequestError';
 import { useQuery } from '../app/useQuery';
@@ -28,7 +28,10 @@ function taskLabel(project: Project, text: Messages): string {
   return text.objectDetection;
 }
 
+type ProjectChoice = TaskType | 'sentiment_analysis';
+
 function taskSymbol(project: Project): string {
+  if (project.template === 'sentiment_analysis') return '☺';
   if (project.task_type === 'image_classification') return '⊞';
   if (project.task_type === 'text_classification') return '¶';
   if (project.task_type === 'span_annotation') return '✎';
@@ -40,7 +43,7 @@ export function ProjectList({ text, locale }: { text: Messages; locale: Locale }
   const [creating, setCreating] = useState(false);
   const [importing, setImporting] = useState(false);
   const [name, setName] = useState('');
-  const [taskType, setTaskType] = useState<TaskType>('object_detection');
+  const [choice, setChoice] = useState<ProjectChoice>('object_detection');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
@@ -51,7 +54,10 @@ export function ProjectList({ text, locale }: { text: Messages; locale: Locale }
     setSaving(true);
     setError('');
     try {
-      const project = await write<Project>(projectsPath, 'POST', { name, task_type: taskType });
+      const body: { name: string; task_type: TaskType; template?: ProjectTemplate } = choice === 'sentiment_analysis'
+        ? { name, task_type: 'text_classification', template: 'sentiment_analysis' }
+        : { name, task_type: choice };
+      const project = await write<Project>(projectsPath, 'POST', body);
       setCreating(false);
       window.location.hash = `/projects/${project.id}`;
     } catch (failure) {
@@ -67,7 +73,7 @@ export function ProjectList({ text, locale }: { text: Messages; locale: Locale }
         <div><h1>{text.projects}</h1>{projects.data && <p>{text.projectCount(projects.data.length)}</p>}</div>
         <div className="actions project-actions">
           <button type="button" onClick={() => setImporting(true)}>{importMessages[locale].title}</button>
-          <button className="primary" type="button" onClick={() => { setName(''); setTaskType('object_detection'); setError(''); setCreating(true); }}>
+          <button className="primary" type="button" onClick={() => { setName(''); setChoice('object_detection'); setError(''); setCreating(true); }}>
             <span aria-hidden="true">＋</span> {text.newProject}
           </button>
         </div>
@@ -92,10 +98,11 @@ export function ProjectList({ text, locale }: { text: Messages; locale: Locale }
         <p className="muted">{text.newProjectIntro}</p>
         <form onSubmit={create} className="dialog-form">
           <label className="field">{text.projectName}<input autoFocus required maxLength={120} value={name} onChange={(event) => setName(event.target.value)} /></label>
-          <label className="field">{text.taskType}<select value={taskType} onChange={(event) => setTaskType(event.target.value as TaskType)}>
+          <label className="field">{text.taskType}<select value={choice} onChange={(event) => setChoice(event.target.value as ProjectChoice)}>
             <option value="object_detection">{text.objectDetection}</option>
             <option value="image_classification">{text.imageClassification}</option>
             <option value="text_classification">{text.textClassification}</option>
+            <option value="sentiment_analysis">{text.sentimentAnalysis}</option>
             <option value="span_annotation">{text.spanAnnotation}</option>
           </select></label>
           {error && <p className="error" role="alert">{errorMessage(text, error)}</p>}
@@ -134,7 +141,7 @@ export function ProjectDetail({ id, text, locale, context }: { id: string; text:
             ? <TextList project={project.data} text={text} locale={locale} context={context} splitRevision={splitRevision} />
             : <Gallery projectId={id} text={text} editor={editorMessages[locale]} context={context} splitRevision={splitRevision} />}
         </div>
-        {tab === 'classes' && <Labels projectId={id} text={text} />}
+        {tab === 'classes' && <Labels projectId={id} text={text} locale={locale} template={project.data.template} />}
         {tab === 'statistics' && <Statistics {...props} />}
         {tab === 'split' && <Split {...props} onApplied={() => setSplitRevision((value) => value + 1)} />}
         {tab === 'quality' && <Quality {...props} />}
