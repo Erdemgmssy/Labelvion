@@ -4,7 +4,7 @@ from io import BytesIO, StringIO
 import json
 from zipfile import ZipFile
 
-from openlabel.exporters.text import sanitize_csv_cell
+from labelvion.exporters.text import sanitize_csv_cell
 from test_stage2 import PROJECTS, WRITE, client_for
 from test_text_import import text_file
 
@@ -78,7 +78,7 @@ def test_text_classification_and_span_exports_csv_and_openlabel_json(tmp_path):
                 neg_row = next(r for r in csv_rows if r["status"] == "negative")
                 assert neg_row["class_name"] == "" and neg_row["split"] == "test"
 
-            # Export Versioned OpenLabel JSON & verify untouched canonical text + schema metadata.
+            # Export Versioned Labelvion JSON & verify untouched canonical text + schema metadata.
             json_res = await client.post(f"{path1}/exports", headers=WRITE, json={"format": "openlabel_json", "token": preview1["token"]})
             assert json_res.status_code == 200, json_res.text
             with ZipFile(BytesIO(json_res.content)) as archive:
@@ -92,7 +92,7 @@ def test_text_classification_and_span_exports_csv_and_openlabel_json(tmp_path):
                 # Raw JSON keeps authentic text (CSV quoting applies only to CSV).
                 assert any(item["text"].startswith("=SUM") for item in doc["items"])
 
-            # 2. Span annotation project export (CSV texts.csv + spans.csv & OpenLabel JSON)
+            # 2. Span annotation project export (CSV texts.csv + spans.csv & Labelvion JSON)
             p2 = (await client.post(
                 PROJECTS, headers=WRITE, json={"name": "NER Dışa Aktarma", "task_type": "span_annotation"},
             )).json()["id"]

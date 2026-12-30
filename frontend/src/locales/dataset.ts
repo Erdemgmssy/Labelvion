@@ -32,7 +32,7 @@ const en = {
     folder_cls: 'ImageFolder / YOLO Classify',
     csv_cls: 'Classification CSV + Images',
     csv_text: 'Text CSV (formula-safe)',
-    openlabel_json: 'OpenLabel JSON (v1.0)',
+    openlabel_json: 'Labelvion JSON (v1.0)',
   },
   issue: {
     pending_image: 'Annotation is pending', unassigned_image: 'No split assigned', missing_media: 'Managed image missing or unavailable',
@@ -87,7 +87,7 @@ const tr: typeof en = {
     folder_cls: 'ImageFolder / YOLO Classify',
     csv_cls: 'Sınıflandırma CSV + Görüntüler',
     csv_text: 'Metin CSV (formül korumalı)',
-    openlabel_json: 'OpenLabel JSON (v1.0)',
+    openlabel_json: 'Labelvion JSON (v1.0)',
   },
   issue: {
     pending_image: 'Etiketleme bekliyor', unassigned_image: 'Kümeye atanmamış', missing_media: 'Yönetilen görüntü eksik veya kullanılamıyor',

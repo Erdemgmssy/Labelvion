@@ -5,12 +5,12 @@ import cv2
 from fastapi.testclient import TestClient
 import numpy as np
 
-from openlabel.ai.adapters import PredictionItem
-from openlabel.ai.suggestions import store_suggestions
-from openlabel.main import create_app
+from labelvion.ai.adapters import PredictionItem
+from labelvion.ai.suggestions import store_suggestions
+from labelvion.main import create_app
 
 
-HEADERS = {"Origin": "http://127.0.0.1", "X-OpenLabel-Client": "web"}
+HEADERS = {"Origin": "http://127.0.0.1", "X-Labelvion-Client": "web"}
 
 
 def _png_bytes() -> bytes:

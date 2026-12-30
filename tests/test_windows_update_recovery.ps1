@@ -9,11 +9,11 @@ function Reset-FakeInstall {
     param([string]$InstallDir, [string]$DataDir, [string]$MarkerText)
     if (Test-Path -LiteralPath $InstallDir) { Remove-Item -LiteralPath $InstallDir -Recurse -Force }
     if (Test-Path -LiteralPath $DataDir) { Remove-Item -LiteralPath $DataDir -Recurse -Force }
-    New-Item -ItemType Directory -Path (Join-Path $InstallDir 'backend\openlabel') -Force | Out-Null
+    New-Item -ItemType Directory -Path (Join-Path $InstallDir 'backend\labelvion') -Force | Out-Null
     New-Item -ItemType Directory -Path (Join-Path $InstallDir 'frontend\dist') -Force | Out-Null
     New-Item -ItemType Directory -Path (Join-Path $InstallDir 'scripts') -Force | Out-Null
     New-Item -ItemType Directory -Path $DataDir -Force | Out-Null
-    [IO.File]::WriteAllText((Join-Path $InstallDir 'backend\openlabel\marker.txt'), $MarkerText, [Text.UTF8Encoding]::new($false))
+    [IO.File]::WriteAllText((Join-Path $InstallDir 'backend\labelvion\marker.txt'), $MarkerText, [Text.UTF8Encoding]::new($false))
     [IO.File]::WriteAllText((Join-Path $InstallDir 'frontend\dist\index.html'), '<html>v1</html>', [Text.UTF8Encoding]::new($false))
     [IO.File]::WriteAllText((Join-Path $DataDir 'openlabel.sqlite3'), 'USER_DATA_KEEP', [Text.UTF8Encoding]::new($false))
 }
@@ -80,7 +80,7 @@ function Run-RealKillTest {
     }
     if (-not $failed) { throw "$Label expected simulated failure hook after recovery." }
 
-    $marker = [IO.File]::ReadAllText((Join-Path $installDir 'backend\openlabel\marker.txt'), [Text.UTF8Encoding]::new($false))
+    $marker = [IO.File]::ReadAllText((Join-Path $installDir 'backend\labelvion\marker.txt'), [Text.UTF8Encoding]::new($false))
     $html = [IO.File]::ReadAllText((Join-Path $installDir 'frontend\dist\index.html'), [Text.UTF8Encoding]::new($false))
     $db = [IO.File]::ReadAllText((Join-Path $dataDir 'openlabel.sqlite3'), [Text.UTF8Encoding]::new($false))
     if ($marker -ne 'V1_ORIGINAL') { throw "$Label failed! marker=$marker" }
@@ -104,12 +104,12 @@ try {
     $cData = Join-Path $work 'data-corrupt'
     Reset-FakeInstall -InstallDir $cInst -DataDir $cData -MarkerText 'BROKEN_V2'
     $cBak = Join-Path $cInst '.update-backup-torn'
-    New-Item -ItemType Directory -Path (Join-Path $cBak 'backend\openlabel') -Force | Out-Null
-    [IO.File]::WriteAllText((Join-Path $cBak 'backend\openlabel\marker.txt'), 'SAFE_V1_TORN', [Text.UTF8Encoding]::new($false))
+    New-Item -ItemType Directory -Path (Join-Path $cBak 'backend\labelvion') -Force | Out-Null
+    [IO.File]::WriteAllText((Join-Path $cBak 'backend\labelvion\marker.txt'), 'SAFE_V1_TORN', [Text.UTF8Encoding]::new($false))
     [IO.File]::WriteAllText((Join-Path $cInst '.update-state.json'), '{"schemaVersion":2,"phase":"swapp', [Text.UTF8Encoding]::new($false))
     try { & (Join-Path $root 'scripts\install-windows.ps1') -InstallDir $cInst -DataDir $cData -SimulateFailureAfterSwap }
     catch { if ($_.Exception.Message -ne 'Simulated update failure after file swap.') { throw } }
-    $m3 = [IO.File]::ReadAllText((Join-Path $cInst 'backend\openlabel\marker.txt'), [Text.UTF8Encoding]::new($false))
+    $m3 = [IO.File]::ReadAllText((Join-Path $cInst 'backend\labelvion\marker.txt'), [Text.UTF8Encoding]::new($false))
     if ($m3 -ne 'SAFE_V1_TORN') { throw "Corrupt journal recovery failed! marker=$m3" }
     Write-Output 'PASS: CorruptTornJournalRecovery'
 
@@ -118,11 +118,11 @@ try {
     $mData = Join-Path $work 'data-missing'
     Reset-FakeInstall -InstallDir $mInst -DataDir $mData -MarkerText 'BROKEN_V2_NO_JSON'
     $mBak = Join-Path $mInst '.update-backup-orphan'
-    New-Item -ItemType Directory -Path (Join-Path $mBak 'backend\openlabel') -Force | Out-Null
-    [IO.File]::WriteAllText((Join-Path $mBak 'backend\openlabel\marker.txt'), 'SAFE_V1_ORPHAN', [Text.UTF8Encoding]::new($false))
+    New-Item -ItemType Directory -Path (Join-Path $mBak 'backend\labelvion') -Force | Out-Null
+    [IO.File]::WriteAllText((Join-Path $mBak 'backend\labelvion\marker.txt'), 'SAFE_V1_ORPHAN', [Text.UTF8Encoding]::new($false))
     try { & (Join-Path $root 'scripts\install-windows.ps1') -InstallDir $mInst -DataDir $mData -SimulateFailureAfterSwap }
     catch { if ($_.Exception.Message -ne 'Simulated update failure after file swap.') { throw } }
-    $m4 = [IO.File]::ReadAllText((Join-Path $mInst 'backend\openlabel\marker.txt'), [Text.UTF8Encoding]::new($false))
+    $m4 = [IO.File]::ReadAllText((Join-Path $mInst 'backend\labelvion\marker.txt'), [Text.UTF8Encoding]::new($false))
     if ($m4 -ne 'SAFE_V1_ORPHAN') { throw "Missing journal recovery failed! marker=$m4" }
     Write-Output 'PASS: MissingJournalOrphanBackupRecovery'
 
@@ -130,7 +130,7 @@ try {
     $fInst = Join-Path $work 'inst-fail-preserve'
     $fData = Join-Path $work 'data-fail-preserve'
     Reset-FakeInstall -InstallDir $fInst -DataDir $fData -MarkerText 'KEEP_V1'
-    Remove-Item -LiteralPath (Join-Path $fInst 'backend\openlabel') -Recurse -Force
+    Remove-Item -LiteralPath (Join-Path $fInst 'backend\labelvion') -Recurse -Force
     $fBak = Join-Path $fInst '.update-backup-missing-item'
     New-Item -ItemType Directory -Path $fBak -Force | Out-Null
     $fState = @{
@@ -138,8 +138,8 @@ try {
         phase = 'swapping'
         stageDir = (Join-Path $fInst '.update-stage-missing')
         backupDir = $fBak
-        plannedPaths = @('backend\openlabel')
-        hadExistingPaths = @('backend\openlabel')
+        plannedPaths = @('backend\labelvion')
+        hadExistingPaths = @('backend\labelvion')
     } | ConvertTo-Json
     [IO.File]::WriteAllText((Join-Path $fInst '.update-state.json'), $fState, [Text.UTF8Encoding]::new($false))
     $threwPreserve = $false
@@ -159,8 +159,8 @@ try {
         $data = Join-Path $work "$variant-data"
         Reset-FakeInstall -InstallDir $inst -DataDir $data -MarkerText 'LIVE_SENTINEL'
         $bak = Join-Path $inst '.update-backup-audit'
-        $backupMarker = Join-Path $bak 'backend\openlabel\marker.txt'
-        $liveMarker = Join-Path $inst 'backend\openlabel\marker.txt'
+        $backupMarker = Join-Path $bak 'backend\labelvion\marker.txt'
+        $liveMarker = Join-Path $inst 'backend\labelvion\marker.txt'
         $db = Join-Path $data 'openlabel.sqlite3'
         $journal = Join-Path $inst '.update-state.json'
         if ($variant -eq 'IncompleteBackupPreservesIntactFiles') {
@@ -171,7 +171,7 @@ try {
         }
         @{
             schemaVersion = 2; phase = 'swapping'; backupDir = $bak; stageDir = (Join-Path $inst '.update-stage-audit')
-            plannedPaths = @('backend\openlabel', 'frontend\dist'); hadExistingPaths = @('backend\openlabel', 'frontend\dist')
+            plannedPaths = @('backend\labelvion', 'frontend\dist'); hadExistingPaths = @('backend\labelvion', 'frontend\dist')
         } | ConvertTo-Json | Set-Content -LiteralPath $journal -Encoding UTF8
         $originalJournal = (Get-FileHash -LiteralPath $journal).Hash
         $originalData = (Get-FileHash -LiteralPath $db).Hash
@@ -201,7 +201,7 @@ try {
     Stop-InstallerAtPhase -InstallDir $inst -DataDir $data -PhaseName 'after_first_swap_move'
     $journal = Join-Path $inst '.update-state.json'
     $backup = (Get-Content -LiteralPath $journal -Raw -Encoding UTF8 | ConvertFrom-Json).backupDir
-    $oldFile = Join-Path $backup 'backend\openlabel\marker.txt'
+    $oldFile = Join-Path $backup 'backend\labelvion\marker.txt'
     $held = Join-Path $work 'held-marker.txt'
     Move-Item -LiteralPath $oldFile -Destination $held
     Remove-Item -LiteralPath $journal -Force
@@ -217,7 +217,7 @@ try {
     if ([IO.File]::ReadAllText($oldFile) -ne 'V1_ORIGINAL') { throw 'Interrupted rollback consumed the original backup.' }
     try { & (Join-Path $root 'scripts\install-windows.ps1') -InstallDir $inst -DataDir $data -SimulateFailureAfterSwap }
     catch { if ($_.Exception.Message -ne 'Simulated update failure after file swap.') { throw } }
-    if ([IO.File]::ReadAllText((Join-Path $inst 'backend\openlabel\marker.txt')) -ne 'V1_ORIGINAL' -or
+    if ([IO.File]::ReadAllText((Join-Path $inst 'backend\labelvion\marker.txt')) -ne 'V1_ORIGINAL' -or
         [IO.File]::ReadAllText((Join-Path $inst 'frontend\dist\index.html')) -ne '<html>v1</html>' -or
         [IO.File]::ReadAllText((Join-Path $data 'openlabel.sqlite3')) -ne 'USER_DATA_KEEP' -or
         @(Get-ChildItem -LiteralPath $inst -Force -Filter '.update-*').Count -gt 0) {
@@ -230,13 +230,13 @@ try {
     $inst = Join-Path $work 'commit-install'
     $data = Join-Path $work 'commit-data'
     Reset-FakeInstall -InstallDir $inst -DataDir $data -MarkerText 'V1_ORIGINAL'
-    foreach ($path in @('backend\openlabel', 'backend\requirements', 'frontend\dist', 'scripts')) {
+    foreach ($path in @('backend\labelvion', 'backend\requirements', 'frontend\dist', 'scripts')) {
         New-Item -ItemType Directory -Path (Join-Path $fixture $path) -Force | Out-Null
     }
     $installer = Join-Path $fixture 'scripts\install-windows.ps1'
     Copy-Item -LiteralPath (Join-Path $root 'scripts\install-windows.ps1') -Destination $installer
     Set-Content -LiteralPath (Join-Path $fixture 'scripts\setup-python.ps1') -Value 'param([switch]$RuntimeOnly)' -Encoding UTF8
-    Set-Content -LiteralPath (Join-Path $fixture 'backend\openlabel\main.py') -Value '# Synthetic application' -Encoding UTF8
+    Set-Content -LiteralPath (Join-Path $fixture 'backend\labelvion\main.py') -Value '# Synthetic application' -Encoding UTF8
     [IO.File]::WriteAllText((Join-Path $fixture 'frontend\dist\index.html'), '<html>v2</html>')
     Stop-InstallerAtPhase -Installer $installer -InstallDir $inst -DataDir $data -PhaseName 'before_commit_cleanup'
     $journal = Join-Path $inst '.update-state.json'

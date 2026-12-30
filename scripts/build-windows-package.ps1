@@ -16,14 +16,14 @@ if (!(Test-Path -LiteralPath $distIndex -PathType Leaf)) {
 }
 
 New-Item -ItemType Directory -Path $OutputDir -Force | Out-Null
-$stage = Join-Path $OutputDir 'OpenLabel-windows-x64'
-$zipPath = Join-Path $OutputDir 'OpenLabel-windows-x64.zip'
+$stage = Join-Path $OutputDir 'Labelvion-windows-x64'
+$zipPath = Join-Path $OutputDir 'Labelvion-windows-x64.zip'
 
 if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
 if (Test-Path -LiteralPath $zipPath) { Remove-Item -LiteralPath $zipPath -Force }
 New-Item -ItemType Directory -Path $stage -Force | Out-Null
 
-foreach ($folder in @('backend\openlabel', 'backend\requirements', 'frontend\dist', 'scripts')) {
+foreach ($folder in @('backend\labelvion', 'backend\requirements', 'frontend\dist', 'scripts')) {
     $src = Join-Path $root $folder
     $dst = Join-Path $stage $folder
     New-Item -ItemType Directory -Path (Split-Path $dst -Parent) -Force | Out-Null
@@ -35,6 +35,9 @@ Get-ChildItem -LiteralPath $stage -Recurse -File | Where-Object { $_.Extension -
 
 foreach ($file in @(
     'backend\pyproject.toml',
+    'Labelvion.cmd',
+    'Stop-Labelvion.cmd',
+    'Install-Labelvion.cmd',
     'OpenLabel.cmd',
     'Stop-OpenLabel.cmd',
     'Install-OpenLabel.cmd',

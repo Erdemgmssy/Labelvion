@@ -3,7 +3,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from openlabel.main import create_app
+from labelvion.main import create_app
 from tests.onnx_helpers import (
     build_constant_classifier_onnx,
     build_constant_ner_onnx,
@@ -14,7 +14,7 @@ from tests.onnx_helpers import (
 )
 
 
-HEADERS = {"Origin": "http://127.0.0.1", "X-OpenLabel-Client": "web"}
+HEADERS = {"Origin": "http://127.0.0.1", "X-Labelvion-Client": "web"}
 
 
 def test_import_valid_custom_onnx_models_and_test_inference(tmp_path: Path) -> None:

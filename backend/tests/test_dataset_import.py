@@ -7,7 +7,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 import pytest
 
-from openlabel.importers import archive as archive_module, detection
+from labelvion.importers import archive as archive_module, detection
 from test_datasets import exported_fixture
 from test_stage2 import PROJECTS, WRITE, client_for, image_bytes, rotated_jpeg
 

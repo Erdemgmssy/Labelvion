@@ -85,4 +85,4 @@ $reqFile = if ($RuntimeOnly) { 'backend\requirements\windows-x64.txt' } else { '
 if ($LASTEXITCODE) { throw 'Could not install the locked Python dependencies.' }
 & $venvPython -m pip check
 if ($LASTEXITCODE) { throw 'The Python dependencies are inconsistent.' }
-Write-Output "OpenLabel Python is ready with SQLite 3.55.0 ($sourceId)."
+Write-Output "Labelvion Python is ready with SQLite 3.55.0 ($sourceId)."

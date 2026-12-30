@@ -6,12 +6,12 @@ import cv2
 from fastapi.testclient import TestClient
 import numpy as np
 
-from openlabel.ai import runtime
-from openlabel.main import create_app
+from labelvion.ai import runtime
+from labelvion.main import create_app
 from tests.onnx_helpers import build_constant_classifier_onnx
 
 
-HEADERS = {"Origin": "http://127.0.0.1", "X-OpenLabel-Client": "web"}
+HEADERS = {"Origin": "http://127.0.0.1", "X-Labelvion-Client": "web"}
 
 
 def _png_bytes(seed: int) -> bytes:

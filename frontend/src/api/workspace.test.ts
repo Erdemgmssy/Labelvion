@@ -13,7 +13,7 @@ describe('workspace API', () => {
     const [url, request] = fetchStub.mock.calls[0];
     expect(url).toBe('/api/v1/projects');
     expect(request.method).toBe('POST');
-    expect(request.headers.get('x-openlabel-client')).toBe('web');
+    expect(request.headers.get('x-labelvion-client')).toBe('web');
     expect(JSON.parse(request.body)).toEqual({ name: 'Yerel' });
   });
 
@@ -56,7 +56,7 @@ describe('workspace API', () => {
     expect(fetchStub.mock.calls[0][0]).toBe(url);
     const options = fetchStub.mock.calls[0][1];
     expect(options.signal).toBe(signal);
-    expect(options.headers.get('x-openlabel-client')).toBe('web');
+    expect(options.headers.get('x-labelvion-client')).toBe('web');
     expect(JSON.parse(options.body)).toEqual(payload);
   });
 });

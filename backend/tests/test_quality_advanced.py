@@ -5,8 +5,8 @@ from zipfile import ZIP_DEFLATED, ZipFile
 import cv2
 import numpy as np
 
-from openlabel.imaging.images import hamming_distance, perceptual_hash
-from openlabel.storage import database
+from labelvion.imaging.images import hamming_distance, perceptual_hash
+from labelvion.storage import database
 from test_annotations import box, payload
 from test_dataset_import import submit
 from test_stage2 import WRITE, client_for, file, project

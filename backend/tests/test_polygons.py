@@ -5,8 +5,8 @@ from zipfile import ZipFile
 
 import pytest
 
-from openlabel.api.annotations import polygon_area, polygon_bounds
-from openlabel.storage import database
+from labelvion.api.annotations import polygon_area, polygon_bounds
+from labelvion.storage import database
 from test_annotations import box, payload, setup
 from test_stage2 import WRITE, client_for, file, image_bytes, project
 
@@ -137,7 +137,7 @@ def test_yolo_seg_and_coco_seg_exports(tmp_path):
             # YOLO Segmentation export
             yolo_res = await client.post(f"{path}/exports", headers=WRITE, json={"format": "yolo_seg", "token": preview["token"]})
             assert yolo_res.status_code == 200, yolo_res.text
-            assert yolo_res.headers["content-disposition"] == 'attachment; filename="openlabel-yolo_seg.zip"'
+            assert yolo_res.headers["content-disposition"] == 'attachment; filename="labelvion-yolo_seg.zip"'
             with ZipFile(BytesIO(yolo_res.content)) as archive:
                 assert archive.testzip() is None
                 lines = [line.split() for line in archive.read(f"labels/train/{ids[0]}.txt").decode("utf-8").splitlines()]
@@ -156,7 +156,7 @@ def test_yolo_seg_and_coco_seg_exports(tmp_path):
             # COCO Segmentation export
             coco_res = await client.post(f"{path}/exports", headers=WRITE, json={"format": "coco_seg", "token": preview["token"]})
             assert coco_res.status_code == 200, coco_res.text
-            assert coco_res.headers["content-disposition"] == 'attachment; filename="openlabel-coco_seg.zip"'
+            assert coco_res.headers["content-disposition"] == 'attachment; filename="labelvion-coco_seg.zip"'
             with ZipFile(BytesIO(coco_res.content)) as archive:
                 assert archive.testzip() is None
                 train = json.loads(archive.read("annotations/instances_train.json"))

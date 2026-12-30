@@ -6,12 +6,12 @@ $runDirectory = Join-Path (Split-Path $PSScriptRoot -Parent) '.run'
 $statePath = Join-Path $runDirectory 'processes.json'
 . (Join-Path $PSScriptRoot 'process-state.ps1')
 
-$lock = Enter-OpenLabelRunLock
+$lock = Enter-LabelvionRunLock
 try {
-    $records = @(Read-OpenLabelProcesses)
+    $records = @(Read-LabelvionProcesses)
     [array]::Reverse($records)
-    Stop-OpenLabelProcesses -Records $records
-    Write-Output 'OpenLabel is stopped.'
+    Stop-LabelvionProcesses -Records $records
+    Write-Output 'Labelvion is stopped.'
 } finally {
     $lock.Dispose()
 }

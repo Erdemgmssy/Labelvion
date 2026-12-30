@@ -7,8 +7,8 @@ import sys
 
 import pytest
 
-from openlabel.api.annotations import MAX_ANNOTATION_BODY, MAX_ANNOTATIONS
-from openlabel.storage import database
+from labelvion.api.annotations import MAX_ANNOTATION_BODY, MAX_ANNOTATIONS
+from labelvion.storage import database
 from test_stage2 import WRITE, client_for, image_bytes, project
 
 
@@ -170,7 +170,7 @@ def test_navigation_crosses_pages_and_keeps_excluded_anchor(tmp_path):
 
 
 def test_abrupt_stop_between_media_move_and_sqlite_commit(tmp_path, caplog):
-    from openlabel.storage.media import inspect_media
+    from labelvion.storage.media import inspect_media
 
     path = tmp_path / "openlabel.sqlite3"
     database.migrate(path)
@@ -183,8 +183,8 @@ def test_abrupt_stop_between_media_move_and_sqlite_commit(tmp_path, caplog):
 from contextlib import contextmanager
 from pathlib import Path
 import os, sys
-from openlabel.storage import media
-from openlabel.storage.database import write_transaction
+from labelvion.storage import media
+from labelvion.storage.database import write_transaction
 @contextmanager
 def stop_before_commit(path):
     with write_transaction(path) as connection:

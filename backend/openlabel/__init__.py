@@ -1,1 +1,0 @@
-"""OpenLabel local application."""

@@ -5,10 +5,10 @@ from zipfile import ZipFile
 
 import pytest
 
-from openlabel.exporters import detection
-from openlabel.storage import database
-from openlabel.storage.datasets import load_dataset, review_dataset
-from openlabel.storage.splits import target_counts
+from labelvion.exporters import detection
+from labelvion.storage import database
+from labelvion.storage.datasets import load_dataset, review_dataset
+from labelvion.storage.splits import target_counts
 from test_annotations import box, payload, setup
 from test_stage2 import WRITE, client_for, file, image_bytes, project
 
@@ -54,7 +54,7 @@ def test_statistics_yolo_and_coco_round_trip_and_optional_split(tmp_path):
                 response = await client.post(f"{path}/exports", headers=WRITE, json=request)
                 assert response.status_code == 200, response.text
                 assert response.headers['content-type'] == 'application/zip'
-                assert response.headers['content-disposition'] == f'attachment; filename="openlabel-{kind}.zip"'
+                assert response.headers['content-disposition'] == f'attachment; filename="labelvion-{kind}.zip"'
                 repeated = await client.post(f"{path}/exports", headers=WRITE, json=request)
                 assert repeated.content == response.content
                 archives[kind] = response.content

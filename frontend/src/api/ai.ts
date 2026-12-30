@@ -192,7 +192,7 @@ export async function importCustomAiModel(params: {
   if (params.configFile) body.set('config_file', params.configFile);
   const response = await fetch(`${aiBase}/models/custom`, {
     method: 'POST',
-    headers: { 'X-OpenLabel-Client': 'web' },
+    headers: { 'X-Labelvion-Client': 'web' },
     body,
   });
   if (!response.ok) {

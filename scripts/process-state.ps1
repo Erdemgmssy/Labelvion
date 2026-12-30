@@ -1,15 +1,15 @@
-function Enter-OpenLabelRunLock {
+function Enter-LabelvionRunLock {
     New-Item -ItemType Directory -Path $runDirectory -Force | Out-Null
     return [IO.File]::Open((Join-Path $runDirectory 'lock'), 'OpenOrCreate', 'ReadWrite', 'None')
 }
 
-function Read-OpenLabelProcesses {
+function Read-LabelvionProcesses {
     if (Test-Path -LiteralPath $statePath -PathType Leaf) {
         Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
     }
 }
 
-function Get-OpenLabelProcess {
+function Get-LabelvionProcess {
     param($Record)
 
     $process = Get-Process -Id $Record.ProcessId -ErrorAction SilentlyContinue
@@ -19,11 +19,11 @@ function Get-OpenLabelProcess {
     }
 }
 
-function Stop-OpenLabelProcesses {
+function Stop-LabelvionProcesses {
     param($Records)
 
     foreach ($record in $Records) {
-        $process = Get-OpenLabelProcess $record
+        $process = Get-LabelvionProcess $record
         $signal = $null
         if ($process) {
             if ($record.StopFile -match '^stop-[a-f0-9]{32}\.signal$') {
@@ -31,13 +31,13 @@ function Stop-OpenLabelProcesses {
                 New-Item -ItemType File -Path $signal -Force | Out-Null
                 $null = $process.WaitForExit(16000)
             }
-            if (Get-OpenLabelProcess $record) {
+            if (Get-LabelvionProcess $record) {
                 & taskkill.exe /PID $process.Id /T /F 2>&1 | Out-Null
-                if ($LASTEXITCODE -ne 0 -and (Get-OpenLabelProcess $record)) {
-                    throw "Could not stop the OpenLabel process $($process.Id)."
+                if ($LASTEXITCODE -ne 0 -and (Get-LabelvionProcess $record)) {
+                    throw "Could not stop the Labelvion process $($process.Id)."
                 }
                 if (!$process.WaitForExit(5000)) {
-                    throw "The OpenLabel process $($process.Id) did not exit."
+                    throw "The Labelvion process $($process.Id) did not exit."
                 }
             }
         }

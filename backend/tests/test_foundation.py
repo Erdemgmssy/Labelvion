@@ -5,8 +5,8 @@ import httpx
 import numpy as np
 import pytest
 
-from openlabel.main import create_app
-from openlabel.storage import database
+from labelvion.main import create_app
+from labelvion.storage import database
 
 
 @pytest.fixture
@@ -27,6 +27,35 @@ async def test_health_and_local_host_validation(tmp_path):
         invalid_host = await client.get("/api/v1/health", headers={"Host": "external.example"})
         assert invalid_host.status_code == 400
     assert (data_directory / "openlabel.sqlite3").is_file()
+
+
+@pytest.mark.anyio
+async def test_labelvion_opens_legacy_workspace_without_moving_it(tmp_path, monkeypatch):
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    for key in ("LABELVION_DATA_DIR", "OPENLABEL_DATA_DIR", "LABELVION_MODELS_DIR", "OPENLABEL_MODELS_DIR"):
+        monkeypatch.delenv(key, raising=False)
+    old_root = tmp_path / "OpenLabel"
+    data = old_root / "data"
+    database.migrate(data / "openlabel.sqlite3")
+    with database.write_transaction(data / "openlabel.sqlite3") as connection:
+        connection.execute("INSERT INTO projects (id, name) VALUES ('legacy', 'Mevcut proje')")
+    models = old_root / "models"
+    models.mkdir()
+    (models / "fixture.onnx").write_bytes(b"synthetic model marker")
+
+    app = create_app()
+    assert app.title == "Labelvion" and app.version == "1.0.0"
+    async with app.router.lifespan_context(app), httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1"
+    ) as client:
+        assert (await client.get("/api/v1/projects/legacy")).json()["name"] == "Mevcut proje"
+        legacy = {"Origin": "http://127.0.0.1", "X-OpenLabel-Client": "web"}
+        assert (await client.post("/api/v1/projects", headers=legacy, json={"name": "Eski istemci"})).status_code == 201
+        duplicate = {**legacy, "X-Labelvion-Client": "web"}
+        assert (await client.post("/api/v1/projects", headers=duplicate, json={"name": "Reddedilir"})).status_code == 403
+        assert app.state.ai_services["manager"].models_directory == models.resolve()
+    assert (models / "fixture.onnx").read_bytes() == b"synthetic model marker"
+    assert not (tmp_path / "Labelvion").exists()
 
 
 @pytest.mark.anyio

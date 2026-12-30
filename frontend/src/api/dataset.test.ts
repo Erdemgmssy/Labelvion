@@ -14,7 +14,7 @@ describe('dataset requests and labels', () => {
     expect(result.type).toBe('application/zip');
     const [url, request] = mock.mock.calls[0];
     expect(url).toBe('/api/v1/projects/p%2Fid/exports');
-    expect(request.headers['X-OpenLabel-Client']).toBe('web');
+    expect(request.headers['X-Labelvion-Client']).toBe('web');
     expect(request.signal).toBe(signal);
     expect(JSON.parse(request.body)).toEqual({ format: 'coco', token });
   });
@@ -33,7 +33,7 @@ describe('dataset requests and labels', () => {
     const payload = { action: 'apply', train: 70, val: 20, test: 10, seed: 9, token: 'token' };
     await write('/api/v1/projects/project/splits', 'POST', payload);
     expect(JSON.parse(mock.mock.calls[0][1].body)).toEqual(payload);
-    expect(mock.mock.calls[0][1].headers.get('X-OpenLabel-Client')).toBe('web');
+    expect(mock.mock.calls[0][1].headers.get('X-Labelvion-Client')).toBe('web');
   });
 
   it('provides matching finding keys in English and Turkish', () => {

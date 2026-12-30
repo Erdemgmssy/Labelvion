@@ -11,13 +11,13 @@ import numpy as np
 import pytest
 from starlette.requests import Request
 
-from openlabel.api import media as media_api
-from openlabel.main import create_app
-from openlabel.storage import database, media
+from labelvion.api import media as media_api
+from labelvion.main import create_app
+from labelvion.storage import database, media
 
 
 ORIGIN = "http://127.0.0.1:8000"
-WRITE = {"Origin": ORIGIN, "X-OpenLabel-Client": "web"}
+WRITE = {"Origin": ORIGIN, "X-Labelvion-Client": "web"}
 PROJECTS = "/api/v1/projects"
 
 

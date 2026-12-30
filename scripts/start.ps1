@@ -14,7 +14,7 @@ $frontend = Join-Path $root 'frontend'
 $backend = Join-Path $root 'backend'
 . (Join-Path $PSScriptRoot 'process-state.ps1')
 
-function Test-OpenLabelHealth {
+function Test-LabelvionHealth {
     param([string]$Url)
 
     try {
@@ -50,13 +50,13 @@ function Assert-PortAvailable {
         $listener.ExclusiveAddressUse = $true
         $listener.Start()
     } catch {
-        throw "OpenLabel cannot bind to 127.0.0.1:$Port. Check whether another process is using the port."
+        throw "Labelvion cannot bind to 127.0.0.1:$Port. Check whether another process is using the port."
     } finally {
         $listener.Stop()
     }
 }
 
-function Start-OpenLabelProcess {
+function Start-LabelvionProcess {
     param([string]$Name, [string]$Executable, [string[]]$Arguments, [string]$Directory, [string]$StopFile)
 
     $process = Start-Process -FilePath $Executable -ArgumentList $Arguments -WorkingDirectory $Directory `
@@ -77,36 +77,36 @@ function Start-OpenLabelProcess {
     return $process
 }
 
-function Wait-OpenLabelHealth {
+function Wait-LabelvionHealth {
     param([string]$Url, [Diagnostics.Process]$Process)
 
     $timer = [Diagnostics.Stopwatch]::StartNew()
     while ($timer.Elapsed.TotalSeconds -lt 30 -and !$Process.HasExited) {
-        if (Test-OpenLabelHealth -Url $Url) {
+        if (Test-LabelvionHealth -Url $Url) {
             return
         }
         Start-Sleep -Milliseconds 250
     }
-    throw "OpenLabel did not become ready at $Url. Check the logs in .run."
+    throw "Labelvion did not become ready at $Url. Check the logs in .run."
 }
 
-$lock = Enter-OpenLabelRunLock
+$lock = Enter-LabelvionRunLock
 try {
     $running = $false
-    foreach ($record in @(Read-OpenLabelProcesses)) {
-        if (Get-OpenLabelProcess $record) {
+    foreach ($record in @(Read-LabelvionProcesses)) {
+        if (Get-LabelvionProcess $record) {
             $running = $true
             break
         }
     }
     $targetUrl = if ($Production) { 'http://127.0.0.1:8000' } else { 'http://127.0.0.1:5173' }
     if ($running) {
-        if ($OpenBrowser -and (Test-OpenLabelHealth -Url $targetUrl)) {
-            Write-Output "OpenLabel is already running at $targetUrl"
+        if ($OpenBrowser -and (Test-LabelvionHealth -Url $targetUrl)) {
+            Write-Output "Labelvion is already running at $targetUrl"
             Start-Process $targetUrl
             return
         }
-        throw 'OpenLabel is already running. Use scripts/stop.ps1 first.'
+        throw 'Labelvion is already running. Use scripts/stop.ps1 first.'
     }
     if (!(Test-Path -LiteralPath $python -PathType Leaf)) {
         throw 'Create the Python virtual environment and install the locked dependencies first.'
@@ -135,23 +135,23 @@ try {
     try {
         $backendUrl = 'http://127.0.0.1:8000'
         $stopFile = "stop-$([guid]::NewGuid().ToString('N')).signal"
-        $backendProcess = Start-OpenLabelProcess -Name 'backend' -Executable $python -Directory $backend `
-            -StopFile $stopFile -Arguments @('-m', 'openlabel.serve', "../.run/$stopFile")
-        Wait-OpenLabelHealth -Url $backendUrl -Process $backendProcess
+        $backendProcess = Start-LabelvionProcess -Name 'backend' -Executable $python -Directory $backend `
+            -StopFile $stopFile -Arguments @('-m', 'labelvion.serve', "../.run/$stopFile")
+        Wait-LabelvionHealth -Url $backendUrl -Process $backendProcess
 
         $appUrl = $backendUrl
         if (!$Production) {
             $appUrl = 'http://127.0.0.1:5173'
-            $frontendProcess = Start-OpenLabelProcess -Name 'frontend' -Executable $NodeExecutable -Directory $frontend `
+            $frontendProcess = Start-LabelvionProcess -Name 'frontend' -Executable $NodeExecutable -Directory $frontend `
                 -Arguments @('node_modules/vite/bin/vite.js')
-            Wait-OpenLabelHealth -Url $appUrl -Process $frontendProcess
+            Wait-LabelvionHealth -Url $appUrl -Process $frontendProcess
         }
-        Write-Output "OpenLabel is ready at $appUrl"
+        Write-Output "Labelvion is ready at $appUrl"
         if ($OpenBrowser) {
             Start-Process $appUrl
         }
     } catch {
-        Stop-OpenLabelProcesses -Records $records.ToArray()
+        Stop-LabelvionProcesses -Records $records.ToArray()
         throw
     }
 } finally {

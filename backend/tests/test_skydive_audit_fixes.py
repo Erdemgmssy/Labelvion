@@ -10,18 +10,18 @@ import cv2
 from fastapi.testclient import TestClient
 import numpy as np
 
-from openlabel.ai import suggestions as suggestions_mod
-from openlabel.ai.adapters import PredictionItem
-from openlabel.ai.manager import _is_allowed_download_url
-from openlabel.ai.manifest import ModelFileSpec, ModelManifest
-from openlabel.ai.suggestions import approve_suggestions, reject_suggestions, store_suggestions
-from openlabel.api.errors import ApiError
-from openlabel.main import create_app
-from openlabel.storage.database import write_transaction
+from labelvion.ai import suggestions as suggestions_mod
+from labelvion.ai.adapters import PredictionItem
+from labelvion.ai.manager import _is_allowed_download_url
+from labelvion.ai.manifest import ModelFileSpec, ModelManifest
+from labelvion.ai.suggestions import approve_suggestions, reject_suggestions, store_suggestions
+from labelvion.api.errors import ApiError
+from labelvion.main import create_app
+from labelvion.storage.database import write_transaction
 from tests.onnx_helpers import build_constant_classifier_onnx
 
 
-HEADERS = {"Origin": "http://127.0.0.1", "X-OpenLabel-Client": "web"}
+HEADERS = {"Origin": "http://127.0.0.1", "X-Labelvion-Client": "web"}
 
 
 def _png_bytes() -> bytes:

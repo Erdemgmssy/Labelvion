@@ -1,6 +1,6 @@
 {
-  "name": "openlabel-frontend",
-  "version": "0.1.0",
+  "name": "labelvion",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "engines": { "node": "24.x" },

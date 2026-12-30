@@ -1,6 +1,6 @@
 import asyncio
 
-from openlabel.storage import database
+from labelvion.storage import database
 from test_stage2 import PROJECTS, WRITE, client_for
 
 

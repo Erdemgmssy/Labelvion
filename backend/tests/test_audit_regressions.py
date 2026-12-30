@@ -9,17 +9,17 @@ import cv2
 from fastapi.testclient import TestClient
 import numpy as np
 
-from openlabel.ai.adapters import PredictionItem
-from openlabel.ai.adapters.vision import SamSegmentationAdapter
-from openlabel.ai.manager import _SafeRedirectHandler
-from openlabel.ai.manifest import ModelFileSpec, ModelManifest
-from openlabel.ai.runtime import LoadedModelBundle
-from openlabel.ai.suggestions import store_suggestions
-from openlabel.main import create_app
+from labelvion.ai.adapters import PredictionItem
+from labelvion.ai.adapters.vision import SamSegmentationAdapter
+from labelvion.ai.manager import _SafeRedirectHandler
+from labelvion.ai.manifest import ModelFileSpec, ModelManifest
+from labelvion.ai.runtime import LoadedModelBundle
+from labelvion.ai.suggestions import store_suggestions
+from labelvion.main import create_app
 from urllib.request import build_opener
 
 
-HEADERS = {"Origin": "http://127.0.0.1", "X-OpenLabel-Client": "web"}
+HEADERS = {"Origin": "http://127.0.0.1", "X-Labelvion-Client": "web"}
 
 
 def _start_custom_server(handler_cls) -> tuple[HTTPServer, int]:

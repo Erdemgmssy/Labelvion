@@ -87,7 +87,7 @@ def test_image_classification_end_to_end_workflow(tmp_path):
             # Export ImageFolder / YOLO Classify ZIP.
             folder_zip = await client.post(f"{path}/exports", headers=WRITE, json={"format": "folder_cls", "token": preview["token"]})
             assert folder_zip.status_code == 200, folder_zip.text
-            assert folder_zip.headers["content-disposition"] == 'attachment; filename="openlabel-folder_cls.zip"'
+            assert folder_zip.headers["content-disposition"] == 'attachment; filename="labelvion-folder_cls.zip"'
             with ZipFile(BytesIO(folder_zip.content)) as archive:
                 assert archive.testzip() is None
                 assert archive.read("classes.txt").decode("utf-8").splitlines() == ["Sağlıklı: Yaprak", "Hastalıklı"]
@@ -116,7 +116,7 @@ def test_image_classification_end_to_end_workflow(tmp_path):
 
 
 def test_migration_004_preserves_existing_detection_projects_and_fks(tmp_path):
-    from openlabel.storage import database
+    from labelvion.storage import database
 
     db_path = tmp_path / "legacy.sqlite3"
     # Build a legacy v1 database using only 001_initial.sql and populate existing data.

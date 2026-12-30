@@ -144,7 +144,7 @@ function responseError(payload: unknown, status: number): ApiError {
 }
 
 export const projectsPath = '/api/v1/projects';
-const clientHeader = 'X-OpenLabel-Client';
+const clientHeader = 'X-Labelvion-Client';
 
 export function projectPath(id: string): string {
   return `${projectsPath}/${encodeURIComponent(id)}`;
@@ -185,7 +185,7 @@ export async function downloadExport(projectId: string, format: ExportFormat, to
   const url = URL.createObjectURL(archive);
   const link = document.createElement('a');
   link.href = url;
-  link.download = `openlabel-${format}.zip`;
+  link.download = `labelvion-${format}.zip`;
   document.body.append(link);
   link.click();
   link.remove();

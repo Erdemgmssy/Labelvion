@@ -1,0 +1,1 @@
+"""Labelvion local application."""

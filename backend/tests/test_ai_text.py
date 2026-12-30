@@ -6,8 +6,8 @@ import zipfile
 
 from fastapi.testclient import TestClient
 
-from openlabel.ai.adapters.text import align_tokens_to_text, decode_bio_spans
-from openlabel.main import create_app
+from labelvion.ai.adapters.text import align_tokens_to_text, decode_bio_spans
+from labelvion.main import create_app
 from tests.onnx_helpers import (
     build_constant_ner_onnx,
     build_constant_text_classifier_onnx,
@@ -15,7 +15,7 @@ from tests.onnx_helpers import (
 )
 
 
-HEADERS = {"Origin": "http://127.0.0.1", "X-OpenLabel-Client": "web"}
+HEADERS = {"Origin": "http://127.0.0.1", "X-Labelvion-Client": "web"}
 
 
 def _wait_job(client: TestClient, job_id: str, timeout: float = 10.0) -> dict:
@@ -139,7 +139,7 @@ def test_text_classification_zero_shot_and_sentiment_and_ner_with_export_isolati
             },
         ).status_code == 200
 
-        # Export OpenLabel JSON: t0 is labeled, t1 MUST NOT be exported (unapproved suggestion excluded!)
+        # Export Labelvion JSON: t0 is labeled, t1 MUST NOT be exported (unapproved suggestion excluded!)
         prev = client.get(f"/api/v1/projects/{spid}/exports/preview?format=openlabel_json").json()
         exp = client.post(f"/api/v1/projects/{spid}/exports", json={"format": "openlabel_json", "token": prev["token"]}, headers=HEADERS)
         assert exp.status_code == 200, exp.text
@@ -159,7 +159,7 @@ def test_text_classification_zero_shot_and_sentiment_and_ner_with_export_isolati
         client.post(
             f"/api/v1/projects/{zpid}/texts",
             headers=HEADERS,
-            files=[("files", ("doc.txt", "OpenLabel is a local annotation tool.".encode("utf-8"), "text/plain"))],
+            files=[("files", ("doc.txt", "Labelvion is a local annotation tool.".encode("utf-8"), "text/plain"))],
         )
         ztid = client.get(f"/api/v1/projects/{zpid}/texts").json()["items"][0]["id"]
 

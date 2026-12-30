@@ -6,12 +6,12 @@ import time
 
 from fastapi.testclient import TestClient
 
-from openlabel.ai.manifest import ModelFileSpec, ModelManifest
-from openlabel.main import create_app
+from labelvion.ai.manifest import ModelFileSpec, ModelManifest
+from labelvion.main import create_app
 from tests.onnx_helpers import build_constant_classifier_onnx
 
 
-HEADERS = {"Origin": "http://127.0.0.1", "X-OpenLabel-Client": "web"}
+HEADERS = {"Origin": "http://127.0.0.1", "X-Labelvion-Client": "web"}
 
 
 def _start_local_file_server(files: dict[str, bytes], *, delay_per_chunk: float = 0.0) -> tuple[HTTPServer, int]:

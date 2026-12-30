@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
-    [string]$InstallDir = (Join-Path $env:LOCALAPPDATA 'OpenLabel\app'),
-    [string]$DataDir = $(if ($env:OPENLABEL_DATA_DIR) { $env:OPENLABEL_DATA_DIR } else { Join-Path $env:LOCALAPPDATA 'OpenLabel\data' }),
+    [string]$InstallDir,
+    [string]$DataDir,
     [switch]$SkipBackup,
     [switch]$CreateShortcut,
     [switch]$SimulateFailureAfterSwap,
@@ -12,13 +12,32 @@ param(
 $ErrorActionPreference = 'Stop'
 $runningOnWindows = ($PSVersionTable.PSVersion.Major -lt 6) -or $IsWindows
 if (-not $runningOnWindows -or $env:PROCESSOR_ARCHITECTURE -ne 'AMD64') {
-    throw 'OpenLabel Windows installer requires Windows x64.'
+    throw 'Labelvion Windows installer requires Windows x64.'
+}
+
+$legacyRoot = Join-Path $env:LOCALAPPDATA 'OpenLabel'
+$currentRoot = Join-Path $env:LOCALAPPDATA 'Labelvion'
+if (!$InstallDir) {
+    $InstallDir = Join-Path $currentRoot 'app'
+    $legacyApp = Join-Path $legacyRoot 'app'
+    if (!(Test-Path -LiteralPath (Join-Path $InstallDir 'Labelvion.cmd') -PathType Leaf) -and
+        (Test-Path -LiteralPath (Join-Path $legacyApp 'OpenLabel.cmd') -PathType Leaf)) {
+        $InstallDir = $legacyApp
+    }
+}
+if (!$DataDir) {
+    $DataDir = if ($env:LABELVION_DATA_DIR) { $env:LABELVION_DATA_DIR }
+        elseif ($env:OPENLABEL_DATA_DIR) { $env:OPENLABEL_DATA_DIR }
+        elseif (!(Test-Path -LiteralPath (Join-Path $currentRoot 'data\openlabel.sqlite3') -PathType Leaf) -and
+            ((Test-Path -LiteralPath (Join-Path $legacyRoot 'data\openlabel.sqlite3') -PathType Leaf) -or
+             (Test-Path -LiteralPath (Join-Path $legacyRoot 'models') -PathType Container))) { Join-Path $legacyRoot 'data' }
+        else { Join-Path $currentRoot 'data' }
 }
 
 $sourceRoot = Split-Path $PSScriptRoot -Parent
 $distIndex = Join-Path $sourceRoot 'frontend\dist\index.html'
 if (!(Test-Path -LiteralPath $distIndex -PathType Leaf)) {
-    throw 'frontend\dist\index.html was not found. Build the frontend first or run from an OpenLabel Windows release package.'
+    throw 'frontend\dist\index.html was not found. Build the frontend first or run from an Labelvion Windows release package.'
 }
 
 $resolvedSource = (Resolve-Path -LiteralPath $sourceRoot).Path.TrimEnd('\')
@@ -45,9 +64,12 @@ for ($candidate = $resolvedData; $candidate; $candidate = Split-Path $candidate 
     }
 }
 
-$updateFolders = @('backend\openlabel', 'backend\requirements', 'frontend\dist', 'scripts')
+$updateFolders = @('backend\labelvion', 'backend\requirements', 'frontend\dist', 'scripts')
 $updateFiles = @(
     'backend\pyproject.toml',
+    'Labelvion.cmd',
+    'Stop-Labelvion.cmd',
+    'Install-Labelvion.cmd',
     'OpenLabel.cmd',
     'Stop-OpenLabel.cmd',
     'Install-OpenLabel.cmd',
@@ -61,7 +83,7 @@ $updateFiles = @(
     'docs\AI_GUIDE.tr.md',
     'docs\MANUAL_ACCEPTANCE_TEST.tr.md'
 )
-$allManagedPaths = @($updateFolders) + @($updateFiles)
+$allManagedPaths = @($updateFolders) + @($updateFiles) + @('backend\openlabel')
 $statePath = Join-Path $resolvedInstall '.update-state.json'
 
 function Test-PauseHook {
@@ -378,10 +400,10 @@ function Invoke-StartupRecovery {
 function Invoke-Install {
     Invoke-StartupRecovery -TargetRoot $resolvedInstall
 
-    # 2. Stop any running OpenLabel instance in the target directory.
+    # 2. Stop any running Labelvion instance in the target directory.
     $existingStop = Join-Path $resolvedInstall 'scripts\stop.ps1'
     if (Test-Path -LiteralPath $existingStop -PathType Leaf) {
-        Write-Output 'Stopping any running OpenLabel instance in the target directory...'
+        Write-Output 'Stopping any running Labelvion instance in the target directory...'
         & $existingStop
     }
 
@@ -415,7 +437,7 @@ function Invoke-Install {
             $preparing = Join-Path $stageDir '.preparing'
             Write-UpdateJournalAtomic -Path $preparing -State @{ phase = 'preparing' }
 
-            Write-Output "Staging OpenLabel files in $stageDir..."
+            Write-Output "Staging Labelvion files in $stageDir..."
             foreach ($folder in $updateFolders) {
                 $src = Join-Path $resolvedSource $folder
                 $dst = Join-Path $stageDir $folder
@@ -434,7 +456,7 @@ function Invoke-Install {
             }
 
             # Verify critical staged files exist before touching the live installation.
-            foreach ($required in @('frontend\dist\index.html', 'scripts\setup-python.ps1', 'backend\openlabel\main.py')) {
+            foreach ($required in @('frontend\dist\index.html', 'scripts\setup-python.ps1', 'backend\labelvion\main.py')) {
                 if (!(Test-Path -LiteralPath (Join-Path $stageDir $required) -PathType Leaf)) {
                     throw "Staged update is missing required file: $required"
                 }
@@ -475,7 +497,7 @@ function Invoke-Install {
             }
 
             # Move staged items into live installation.
-            Write-Output "Activating staged OpenLabel files in $resolvedInstall..."
+            Write-Output "Activating staged Labelvion files in $resolvedInstall..."
             $firstSwapMoved = $false
             foreach ($rel in $plannedPaths) {
                 Move-ItemRelative -FromRoot $stageDir -ToRoot $resolvedInstall -RelativePath $rel
@@ -499,19 +521,19 @@ function Invoke-Install {
 
         if ($CreateShortcut) {
             $programsDir = [Environment]::GetFolderPath('Programs')
-            $shortcutDir = Join-Path $programsDir 'OpenLabel'
+            $shortcutDir = Join-Path $programsDir 'Labelvion'
             New-Item -ItemType Directory -Path $shortcutDir -Force | Out-Null
             $shell = New-Object -ComObject WScript.Shell
-            $launchShortcut = $shell.CreateShortcut((Join-Path $shortcutDir 'OpenLabel.lnk'))
-            $launchShortcut.TargetPath = Join-Path $resolvedInstall 'OpenLabel.cmd'
+            $launchShortcut = $shell.CreateShortcut((Join-Path $shortcutDir 'Labelvion.lnk'))
+            $launchShortcut.TargetPath = Join-Path $resolvedInstall 'Labelvion.cmd'
             $launchShortcut.WorkingDirectory = $resolvedInstall
-            $launchShortcut.Description = 'Start OpenLabel local dataset annotation platform'
+            $launchShortcut.Description = 'Start Labelvion local dataset annotation platform'
             $launchShortcut.Save()
 
-            $stopShortcut = $shell.CreateShortcut((Join-Path $shortcutDir 'Stop OpenLabel.lnk'))
-            $stopShortcut.TargetPath = Join-Path $resolvedInstall 'Stop-OpenLabel.cmd'
+            $stopShortcut = $shell.CreateShortcut((Join-Path $shortcutDir 'Stop Labelvion.lnk'))
+            $stopShortcut.TargetPath = Join-Path $resolvedInstall 'Stop-Labelvion.cmd'
             $stopShortcut.WorkingDirectory = $resolvedInstall
-            $stopShortcut.Description = 'Stop OpenLabel local service'
+            $stopShortcut.Description = 'Stop Labelvion local service'
             $stopShortcut.Save()
             Write-Output "Start Menu shortcuts created in $shortcutDir"
         }
@@ -537,10 +559,10 @@ function Invoke-Install {
     }
 
     if ($isSeparateInstall) { Invoke-StartupRecovery -TargetRoot $resolvedInstall -Quiet }
-    Write-Output "OpenLabel installation complete."
+    Write-Output "Labelvion installation complete."
     Write-Output "  Application: $resolvedInstall"
     Write-Output "  User data:   $DataDir (preserved)"
-    Write-Output "Double-click OpenLabel.cmd to launch."
+    Write-Output "Double-click Labelvion.cmd to launch."
 }
 
 $updateLockPath = Get-SafeUpdatePath -Root $resolvedInstall -RelativePath '.openlabel-update.lock'

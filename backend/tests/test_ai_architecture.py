@@ -3,15 +3,15 @@ import sqlite3
 
 from fastapi.testclient import TestClient
 
-from openlabel.ai.adapters import AdapterRegistry, AdapterValidationResult, ModelAdapter, build_default_registry
-from openlabel.ai.catalog import READY_CATALOG
-from openlabel.ai.manifest import ModelManifest
-from openlabel.ai.runtime import LoadedModelBundle, ModelSessionCache, resolve_providers, runtime_status
-from openlabel.main import create_app
-from openlabel.storage import database
+from labelvion.ai.adapters import AdapterRegistry, AdapterValidationResult, ModelAdapter, build_default_registry
+from labelvion.ai.catalog import READY_CATALOG
+from labelvion.ai.manifest import ModelManifest
+from labelvion.ai.runtime import LoadedModelBundle, ModelSessionCache, resolve_providers, runtime_status
+from labelvion.main import create_app
+from labelvion.storage import database
 
 
-HEADERS = {"Origin": "http://127.0.0.1", "X-OpenLabel-Client": "web"}
+HEADERS = {"Origin": "http://127.0.0.1", "X-Labelvion-Client": "web"}
 
 
 def test_migration_v5_to_v6_preserves_existing_projects(tmp_path: Path) -> None:
