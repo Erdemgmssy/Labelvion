@@ -6,7 +6,7 @@
 
 # Labelvion
 
-[![MIT License](docs/badges/mit.svg)](LICENSE) [![Windows 10/11 x64](docs/badges/windows.svg)](#system-requirements)
+[![MIT License](docs/badges/mit.svg)](LICENSE) [![Windows 10/11 x64](docs/badges/windows.svg)](#system-requirements) [![Windows CI](https://github.com/Erdemgmssy/Labelvion/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Erdemgmssy/Labelvion/actions/workflows/ci.yml) [![Beta v1.0.0-beta.1](https://img.shields.io/badge/release-v1.0.0--beta.1-8b5cf6)](https://github.com/Erdemgmssy/Labelvion/releases/tag/v1.0.0-beta.1)
 
 **Your data. Your labels. Your control.**
 
@@ -59,6 +59,8 @@ Import JPG/PNG and YOLO/COCO detection ZIPs. Review annotation progress, related
 ## Install on Windows
 
 ### From a Windows package
+
+[Download the Windows x64 beta package and SHA-256 checksum](https://github.com/Erdemgmssy/Labelvion/releases/tag/v1.0.0-beta.1).
 
 1. Extract `Labelvion-windows-x64.zip` and run `Install-Labelvion.cmd`.
 2. Open Labelvion from the Desktop or Start menu, or run `Labelvion.cmd`. It opens at `http://127.0.0.1:8000`. To stop it, run `Stop-Labelvion.cmd`.

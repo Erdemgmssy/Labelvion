@@ -6,7 +6,7 @@
 
 # Labelvion
 
-[![MIT lisansı](docs/badges/mit.svg)](LICENSE) [![Windows 10/11 x64](docs/badges/windows.svg)](#sistem-gereksinimleri)
+[![MIT lisansı](docs/badges/mit.svg)](LICENSE) [![Windows 10/11 x64](docs/badges/windows.svg)](#sistem-gereksinimleri) [![Windows CI](https://github.com/Erdemgmssy/Labelvion/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Erdemgmssy/Labelvion/actions/workflows/ci.yml) [![Beta v1.0.0-beta.1](https://img.shields.io/badge/release-v1.0.0--beta.1-8b5cf6)](https://github.com/Erdemgmssy/Labelvion/releases/tag/v1.0.0-beta.1)
 
 **Your data. Your labels. Your control.**
 
@@ -57,6 +57,8 @@ Windows 10/11 x64, güncel bir tarayıcı ve Windows PowerShell 5.1 veya PowerSh
 ## Windows kurulumu
 
 ### Windows paketinden
+
+[Windows x64 beta paketini ve SHA-256 sağlama toplamını indir](https://github.com/Erdemgmssy/Labelvion/releases/tag/v1.0.0-beta.1).
 
 1. `Labelvion-windows-x64.zip` dosyasını bir klasöre çıkar ve `Install-Labelvion.cmd` dosyasını çalıştır.
 2. Labelvion’u masaüstünden, Başlat menüsünden veya `Labelvion.cmd` dosyasıyla aç. Uygulama `http://127.0.0.1:8000` adresinde çalışır. Durdurmak için `Stop-Labelvion.cmd` dosyasını çalıştır.
