@@ -82,6 +82,11 @@ def create_app(
     index_path = frontend_directory / "index.html"
     if index_path.is_file():
         app.mount("/assets", StaticFiles(directory=frontend_directory / "assets"), name="assets")
+        logo_path = frontend_directory / "labelvion.svg"
+        if logo_path.is_file():
+            @app.get("/labelvion.svg", include_in_schema=False)
+            def logo() -> FileResponse:
+                return FileResponse(logo_path, media_type="image/svg+xml")
 
         @app.get("/", include_in_schema=False)
         def index() -> FileResponse:

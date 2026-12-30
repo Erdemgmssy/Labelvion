@@ -130,7 +130,7 @@ button:enabled:hover { background: var(--surface-hover); }
 .topbar-inner, .workspace { width: min(1120px, calc(100% - 3rem)); margin-inline: auto; }
 .topbar-inner { min-height: 4.5rem; display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
 .brand { display: inline-flex; align-items: center; gap: .7rem; text-decoration: none; font-size: 1.15rem; font-weight: 750; letter-spacing: -.02em; }
-.brand-mark { display: grid; place-items: center; background: #b1e2c9; color: #143d32; border-radius: .55rem; width: 2rem; height: 2rem; font-size: 1.4rem; }
+.brand-mark { display: block; width: 2rem; height: 2rem; }
 .topbar-tools, .language, .service { display: flex; gap: .65rem; align-items: center; }
 .language, .service { font-size: .85rem; }
 .language select, .topbar-tools button { min-height: 2.15rem; background: #213c34; border-color: #64877b; color: #f5fff9; }

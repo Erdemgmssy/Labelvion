@@ -528,6 +528,8 @@ function Invoke-Install {
             $launchShortcut.TargetPath = Join-Path $resolvedInstall 'Labelvion.cmd'
             $launchShortcut.WorkingDirectory = $resolvedInstall
             $launchShortcut.Description = 'Start Labelvion local dataset annotation platform'
+            $icon = Join-Path $resolvedInstall 'frontend\dist\labelvion.ico'
+            if (Test-Path -LiteralPath $icon -PathType Leaf) { $launchShortcut.IconLocation = "$icon,0" }
             $launchShortcut.Save()
 
             $stopShortcut = $shell.CreateShortcut((Join-Path $shortcutDir 'Stop Labelvion.lnk'))
