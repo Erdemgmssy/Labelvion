@@ -11,7 +11,9 @@ import time
 import cv2
 from fastapi.testclient import TestClient
 import numpy as np
+import pytest
 
+from openlabel.ai import manager as manager_module
 from openlabel.ai.adapters import PredictionItem
 from openlabel.ai.manifest import ModelFileSpec, ModelManifest
 from openlabel.ai.suggestions import store_suggestions
@@ -204,12 +206,18 @@ time.sleep(15)
             proc.wait(timeout=5)
 
         # After real OS process kill, kernel releases lock automatically -> download now succeeds!
-        installed = app.state.ai_services["manager"].download_catalog_model(
-            "xproc-model",
-            confirmed=True,
-            catalog_override=manifest,
-            transport_open=lambda _req: _MemResponse(payload),
-        )
+        deadline = time.monotonic() + 5
+        while True:
+            try:
+                installed = manager.download_catalog_model(
+                    "xproc-model", confirmed=True, catalog_override=manifest, transport_open=lambda _req: _MemResponse(payload),
+                )
+                break
+            except ApiError as error:
+                # Windows can finish releasing kernel file handles after WaitForSingleObject has signaled.
+                if error.code != "model_operation_in_progress" or time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.05)
         assert installed["installed"] is True
 
 
@@ -345,3 +353,73 @@ def test_recovery_failure_preserves_backup_and_journal(tmp_path: Path, monkeypat
         assert recovered == []
         # Backup AND journal MUST be preserved when recovery fails!
         assert journal_path.is_file()
+    assert (backup_dir / "model.onnx").read_bytes() == b"precious-v1"
+
+
+@pytest.mark.parametrize("rollback_fails", [False, True])
+def test_failed_committed_journal_rolls_back_or_preserves_recovery(tmp_path, monkeypatch, rollback_fails):
+    data_dir, models_dir = tmp_path / "data", tmp_path / "models"
+    model_id = "commit-write-failure"
+    model_file = models_dir / model_id / "model.onnx"
+    journal_path = models_dir / f".swap-journal-{model_id}.json"
+    old_model = build_constant_classifier_onnx(logits=(1.0, 0.0, 0.0), size=32)
+    new_model = build_constant_classifier_onnx(logits=(0.0, 2.0, 0.0), size=32)
+
+    def manifest(version, model):
+        return ModelManifest(
+            id=model_id, name="Journal Test", version=version, task_type="image_classification",
+            adapter="image_classifier", license="MIT", source="https://huggingface.co",
+            files=[ModelFileSpec(filename="model.onnx", role="model", url="https://huggingface.co/test/model.onnx",
+                                 size_bytes=len(model), sha256=sha256(model).hexdigest())],
+        )
+
+    app = create_app(data_dir, models_directory=models_dir)
+    with TestClient(app, base_url="http://127.0.0.1"):
+        manager = app.state.ai_services["manager"]
+
+        def install(version, model):
+            return manager.download_catalog_model(
+                model_id, confirmed=True, catalog_override=manifest(version, model),
+                transport_open=lambda request: _MemResponse(model),
+            )
+
+        install("1.0.0", old_model)
+        write_json = manager_module._atomic_write_json
+
+        def fail_commit(path, journal):
+            if journal["phase"] == "committed":
+                assert json.loads(path.read_text(encoding="utf-8"))["phase"] == "prepared"
+                raise OSError("simulated commit journal write failure")
+            write_json(path, journal)
+
+        def fail_restore(*args):
+            raise OSError("simulated database recovery failure")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(manager_module, "_atomic_write_json", fail_commit)
+            if rollback_fails:
+                patch.setattr(manager, "_restore_db_model_row", fail_restore)
+            with pytest.raises(OSError, match="simulated commit journal write failure"):
+                install("2.0.0", new_model)
+
+            if rollback_fails:
+                saved_journal = journal_path.read_bytes()
+                [backup] = models_dir.glob(".backup-*")
+                assert (backup / "model.onnx").read_bytes() == old_model
+                for operation in (lambda: install("2.0.0", new_model), lambda: manager.delete_model(model_id),
+                                  lambda: manager.set_enabled(model_id, False), lambda: manager.get_installed_model(model_id)):
+                    with pytest.raises(ApiError, match="model_recovery_required"):
+                        operation()
+                assert journal_path.read_bytes() == saved_journal
+                assert (backup / "model.onnx").read_bytes() == old_model
+            else:
+                assert not journal_path.exists()
+                assert manager.get_model(model_id)["version"] == "1.0.0"
+            assert model_file.read_bytes() == old_model
+
+    restarted = create_app(data_dir, models_directory=models_dir)
+    with TestClient(restarted, base_url="http://127.0.0.1"):
+        manager = restarted.state.ai_services["manager"]
+        assert manager.get_model(model_id)["version"] == "1.0.0"
+        assert model_file.read_bytes() == old_model
+        assert not journal_path.exists() and not list(models_dir.glob(".backup-*"))

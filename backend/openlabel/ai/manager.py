@@ -1,5 +1,5 @@
 from collections.abc import Callable
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from hashlib import sha256
 import ipaddress
 import json
@@ -101,11 +101,16 @@ def _atomic_write_json(path: Path, data: dict[str, Any]) -> None:
     """Atomically write JSON with flush + fsync + os.replace so crashes never leave torn files."""
     tmp_path = path.with_name(f"{path.name}.{uuid4().hex[:8]}.tmp")
     payload = json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8")
-    with tmp_path.open("wb") as handle:
-        handle.write(payload)
-        handle.flush()
-        os.fsync(handle.fileno())
-    os.replace(tmp_path, path)
+    try:
+        with tmp_path.open("xb") as handle:
+            handle.write(payload)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_path, path)
+    except BaseException:
+        with suppress(OSError):
+            tmp_path.unlink(missing_ok=True)
+        raise
 
 
 class ModelManager:
@@ -132,7 +137,7 @@ class ModelManager:
             return lock
 
     @contextmanager
-    def _acquire_model_guard(self, model_id: str):
+    def _acquire_model_guard(self, model_id: str, *, recovering: bool = False):
         """Acquire both in-process and OS-level cross-process exclusive non-blocking lock."""
         thread_lock = self._model_lock(model_id)
         if not thread_lock.acquire(blocking=False):
@@ -156,6 +161,8 @@ class ModelManager:
                 lock_acquired = True
             except OSError as error:
                 raise ApiError(409, "model_operation_in_progress") from error
+            if not recovering:
+                self._require_reconciled_model(root, model_id)
             yield
         finally:
             if lock_file is not None:
@@ -173,6 +180,16 @@ class ModelManager:
 
     def _journal_path(self, root: Path, model_id: str) -> Path:
         return ensure_contained(root, root / f".swap-journal-{model_id}.json")
+
+    def _require_reconciled_model(self, root: Path, model_id: str) -> None:
+        if self._journal_path(root, model_id).exists():
+            raise ApiError(409, "model_recovery_required")
+
+    def _verify_model_files(self, directory: Path, row: dict[str, Any] | None) -> None:
+        if row is not None:
+            manifest = ModelManifest.model_validate_json(row["manifest_json"])
+            if any(not ensure_contained(directory, directory / spec.filename).is_file() for spec in manifest.files):
+                raise OSError("Model recovery files are incomplete")
 
     def _read_db_model_row(self, model_id: str) -> dict[str, Any] | None:
         with connect(self.database_path, read_only=True, named_rows=True) as connection:
@@ -233,6 +250,7 @@ class ModelManager:
         self.cache.unload(manifest.id)
         had_existing = final_dir.exists()
         previous_row = self._read_db_model_row(manifest.id)
+        self._verify_model_files(final_dir, previous_row)
         backup_dir = ensure_contained(root, root / f".backup-{manifest.id}-{uuid4().hex[:12]}") if had_existing else None
         journal_path = self._journal_path(root, manifest.id)
         journal: dict[str, Any] = {
@@ -260,56 +278,71 @@ class ModelManager:
             self._upsert_installed_model(manifest, source, final_dir, actual_size)
             if fault_hook:
                 fault_hook("after_db_upsert")
-            journal["phase"] = "committed"
-            _atomic_write_json(journal_path, journal)
+            _atomic_write_json(journal_path, {**journal, "phase": "committed"})
         except Exception:
-            self._recover_single_journal(root, journal_path, journal)
+            try:
+                self._recover_single_journal(root, journal_path, manifest.id)
+            except Exception:
+                logger.warning("Could not reconcile model swap for %s; preserving recovery data.", manifest.id)
             raise
         else:
-            if backup_dir is not None and backup_dir.exists():
-                shutil.rmtree(backup_dir, ignore_errors=True)
-            journal_path.unlink(missing_ok=True)
+            try:
+                self._recover_single_journal(root, journal_path, manifest.id)
+            except Exception:
+                logger.warning("Could not clean up committed model swap for %s; preserving journal.", manifest.id)
 
-    def _recover_single_journal(self, root: Path, journal_path: Path, journal: dict[str, Any]) -> None:
-        """Idempotently reconcile a single model swap journal. Preserves backup & journal on failure."""
-        model_id = str(journal["model_id"])
+    def _recover_single_journal(self, root: Path, journal_path: Path, model_id: str) -> None:
+        journal = json.loads(journal_path.read_text(encoding="utf-8"))
+        if journal.get("schema_version") != 1 or journal.get("model_id") != model_id:
+            raise ValueError("Invalid model swap journal")
         phase = journal.get("phase")
         final_dir = ensure_contained(root, Path(journal["final_dir"]))
         staging_raw = journal.get("staging_dir")
         staging_dir = ensure_contained(root, Path(staging_raw)) if staging_raw else None
         backup_raw = journal.get("backup_dir")
         backup_dir = ensure_contained(root, Path(backup_raw)) if backup_raw else None
-        had_existing = bool(journal.get("had_existing"))
-        previous_row = journal.get("previous_db_row")
+        if (final_dir != root / model_id or type(journal.get("had_existing")) is not bool
+                or (staging_dir is not None and (staging_dir.parent != root or not staging_dir.name.startswith(
+                    (f".staging-{model_id}-", f".staging-custom-{model_id}-"))))
+                or (backup_dir is not None and (backup_dir.parent != root or not backup_dir.name.startswith(f".backup-{model_id}-")))):
+            raise ValueError("Invalid model recovery paths")
+        restore_dir = ensure_contained(root, backup_dir.with_name(backup_dir.name + ".restore")) if backup_dir is not None else None
 
-        if phase == "committed":
-            if backup_dir is not None and backup_dir.exists():
-                shutil.rmtree(backup_dir, ignore_errors=True)
-            if staging_dir is not None and staging_dir.exists():
-                shutil.rmtree(staging_dir, ignore_errors=True)
-            journal_path.unlink(missing_ok=True)
-            return
-
-        # phase == "prepared" (or incomplete before commit): roll back filesystem AND DB cleanly.
-        self.cache.unload(model_id)
-        if had_existing:
-            if backup_dir is not None and backup_dir.exists():
-                failed_dir = None
-                if final_dir.exists():
-                    failed_dir = ensure_contained(root, root / f".failed-{model_id}-{uuid4().hex[:8]}")
-                    final_dir.replace(failed_dir)
-                backup_dir.replace(final_dir)
-                if failed_dir is not None and failed_dir.exists():
-                    shutil.rmtree(failed_dir, ignore_errors=True)
-            self._restore_db_model_row(model_id, previous_row)
-        else:
-            if final_dir.exists():
+        if phase == "prepared":
+            self.cache.unload(model_id)
+            previous = journal["previous_db_row"]
+            if journal["had_existing"]:
+                if backup_dir is not None and backup_dir.is_dir():
+                    assert restore_dir is not None
+                    self._verify_model_files(backup_dir, previous)
+                    if restore_dir.exists():
+                        shutil.rmtree(restore_dir)
+                    shutil.copytree(backup_dir, restore_dir)
+                    if final_dir.exists():
+                        shutil.rmtree(final_dir)
+                    restore_dir.replace(final_dir)
+                elif not (final_dir.is_dir() and staging_dir is not None and staging_dir.is_dir()):
+                    raise OSError("Previous model backup is missing")
+                self._verify_model_files(final_dir, previous)
+            elif final_dir.exists():
                 shutil.rmtree(final_dir)
-            self._restore_db_model_row(model_id, previous_row)
+            self._restore_db_model_row(model_id, previous)
+            _atomic_write_json(journal_path, {**journal, "phase": "rolled_back"})
+        elif phase in {"committed", "rolled_back"}:
+            expected = phase == "committed" or journal["had_existing"]
+            if final_dir.exists() != expected or (expected and not final_dir.is_dir()):
+                raise OSError("Reconciled model directory does not match journal")
+            if expected:
+                row = self._read_db_model_row(model_id)
+                if phase == "committed" and row is None:
+                    raise OSError("Committed model database row is missing")
+                self._verify_model_files(final_dir, row)
+        else:
+            raise ValueError("Invalid model swap journal phase")
 
-        if staging_dir is not None and staging_dir.exists():
-            shutil.rmtree(staging_dir, ignore_errors=True)
-        # Only remove journal AFTER filesystem & DB reconciliation succeeded completely.
+        for directory in (restore_dir, staging_dir, backup_dir):
+            if directory is not None and directory.exists():
+                shutil.rmtree(directory)
         journal_path.unlink(missing_ok=True)
 
     def recover_pending_swaps(self) -> list[str]:
@@ -319,15 +352,10 @@ class ModelManager:
         for journal_path in sorted(root.glob(".swap-journal-*.json")):
             model_id = journal_path.name.removeprefix(".swap-journal-").removesuffix(".json")
             try:
-                with self._acquire_model_guard(model_id):
+                with self._acquire_model_guard(model_id, recovering=True):
                     if not journal_path.is_file():
                         continue
-                    try:
-                        journal = json.loads(journal_path.read_text(encoding="utf-8"))
-                    except (OSError, ValueError):
-                        logger.warning("Preserving unreadable model swap journal for %s.", model_id)
-                        continue
-                    self._recover_single_journal(root, journal_path, journal)
+                    self._recover_single_journal(root, journal_path, model_id)
                     recovered.append(model_id)
             except ApiError as error:
                 if error.code == "model_operation_in_progress":
@@ -451,6 +479,7 @@ class ModelManager:
         raise ApiError(404, "model_not_found")
 
     def get_installed_model(self, model_id: str) -> tuple[ModelManifest, Path, dict[str, Any]]:
+        self._require_reconciled_model(self.models_directory, model_id)
         with connect(self.database_path, read_only=True, named_rows=True) as connection:
             row = connection.execute("SELECT * FROM ai_models WHERE id = ?", (model_id,)).fetchone()
         if row is None:
@@ -594,7 +623,8 @@ class ModelManager:
                 self._swap_model_directory(root, staging_dir, final_dir, manifest, "catalog", fault_hook=fault_hook)
                 return self.get_model(manifest.id)
             except Exception:
-                shutil.rmtree(staging_dir, ignore_errors=True)
+                if not self._journal_path(root, manifest.id).exists():
+                    shutil.rmtree(staging_dir, ignore_errors=True)
                 raise
 
     def _upsert_installed_model(self, manifest: ModelManifest, source: str, model_dir: Path, size_bytes: int) -> None:
@@ -634,7 +664,7 @@ class ModelManager:
             )
 
     def set_enabled(self, model_id: str, enabled: bool) -> dict[str, Any]:
-        with write_transaction(self.database_path) as connection:
+        with self._acquire_model_guard(model_id), write_transaction(self.database_path) as connection:
             row = connection.execute("SELECT id FROM ai_models WHERE id = ?", (model_id,)).fetchone()
             if row is None:
                 raise ApiError(404, "model_not_installed")
@@ -644,7 +674,7 @@ class ModelManager:
         return self.get_model(model_id)
 
     def set_default(self, model_id: str) -> dict[str, Any]:
-        with write_transaction(self.database_path) as connection:
+        with self._acquire_model_guard(model_id), write_transaction(self.database_path) as connection:
             row = connection.execute("SELECT id, task_type FROM ai_models WHERE id = ?", (model_id,)).fetchone()
             if row is None:
                 raise ApiError(404, "model_not_installed")
@@ -825,5 +855,6 @@ class ModelManager:
                     },
                 }
             except Exception:
-                shutil.rmtree(staging_dir, ignore_errors=True)
+                if not self._journal_path(root, manifest.id).exists():
+                    shutil.rmtree(staging_dir, ignore_errors=True)
                 raise

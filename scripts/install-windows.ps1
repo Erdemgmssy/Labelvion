@@ -28,6 +28,22 @@ if ($targetParent) {
 }
 New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
 $resolvedInstall = (Resolve-Path -LiteralPath $InstallDir).Path.TrimEnd('\')
+$resolvedData = [IO.Path]::GetFullPath($DataDir).TrimEnd('\')
+if ($resolvedData -ieq $resolvedInstall -or $resolvedData.StartsWith("$resolvedInstall\", [StringComparison]::OrdinalIgnoreCase) -or
+    $resolvedInstall.StartsWith("$resolvedData\", [StringComparison]::OrdinalIgnoreCase)) {
+    throw 'Application and user data must be in separate directories.'
+}
+for ($parent = Get-Item -LiteralPath $resolvedInstall -Force; $null -ne $parent; $parent = $parent.Parent) {
+    if ($parent.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+        throw 'The installation directory cannot traverse a reparse point.'
+    }
+}
+for ($candidate = $resolvedData; $candidate; $candidate = Split-Path $candidate -Parent) {
+    if ((Test-Path -LiteralPath $candidate) -and
+        ((Get-Item -LiteralPath $candidate -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw 'The user data directory cannot traverse a reparse point.'
+    }
+}
 
 $updateFolders = @('backend\openlabel', 'backend\requirements', 'frontend\dist', 'scripts')
 $updateFiles = @(
@@ -68,18 +84,22 @@ function Write-UpdateJournalAtomic {
     $tmpPath = "$Path.$([guid]::NewGuid().ToString('N').Substring(0, 8)).tmp"
     $json = $State | ConvertTo-Json -Depth 5
     $bytes = [Text.UTF8Encoding]::new($false).GetBytes($json)
-    $fs = $null
     try {
         $fs = New-Object System.IO.FileStream($tmpPath, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
-        $fs.Write($bytes, 0, $bytes.Length)
-        $fs.Flush($true)
-    } finally {
-        if ($null -ne $fs) { $fs.Dispose() }
-    }
-    if (Test-Path -LiteralPath $Path -PathType Leaf) {
-        [System.IO.File]::Replace($tmpPath, $Path, $null)
-    } else {
-        Move-Item -LiteralPath $tmpPath -Destination $Path -Force
+        try {
+            $fs.Write($bytes, 0, $bytes.Length)
+            $fs.Flush($true)
+        } finally {
+            $fs.Dispose()
+        }
+        if (Test-Path -LiteralPath $Path -PathType Leaf) {
+            [System.IO.File]::Replace($tmpPath, $Path, [NullString]::Value)
+        } else {
+            Move-Item -LiteralPath $tmpPath -Destination $Path
+        }
+    } catch {
+        Remove-Item -LiteralPath $tmpPath -Force -ErrorAction SilentlyContinue
+        throw
     }
 }
 
@@ -89,316 +109,446 @@ function Move-ItemRelative {
         [string]$ToRoot,
         [string]$RelativePath
     )
-    $src = Join-Path $FromRoot $RelativePath
-    $dst = Join-Path $ToRoot $RelativePath
-    if (Test-Path -LiteralPath $src) {
-        $dstParent = Split-Path $dst -Parent
-        New-Item -ItemType Directory -Path $dstParent -Force | Out-Null
-        if (Test-Path -LiteralPath $dst) {
-            Remove-Item -LiteralPath $dst -Recurse -Force
-        }
-        Move-Item -LiteralPath $src -Destination $dst -Force
+    $src = Get-SafeUpdatePath -Root $FromRoot -RelativePath $RelativePath
+    $dst = Get-SafeUpdatePath -Root $ToRoot -RelativePath $RelativePath
+    if (!(Test-Path -LiteralPath $src)) {
+        throw "Application path missing during update: $RelativePath"
     }
+    $dstParent = Split-Path $dst -Parent
+    New-Item -ItemType Directory -Path $dstParent -Force | Out-Null
+    if (Test-Path -LiteralPath $dst) { Remove-UpdatePath -Path $dst }
+    Move-Item -LiteralPath $src -Destination $dst -Force
 }
 
 function Get-PresentManagedPaths {
     param([string]$RootDir)
     $present = New-Object System.Collections.Generic.List[string]
     foreach ($rel in $allManagedPaths) {
-        if (Test-Path -LiteralPath (Join-Path $RootDir $rel)) {
+        if (Test-Path -LiteralPath (Get-SafeUpdatePath -Root $RootDir -RelativePath $rel)) {
             $present.Add($rel) | Out-Null
         }
     }
     return @($present)
 }
 
-function Restore-FromBackupReconciled {
-    param(
-        [string]$TargetRoot,
-        [string]$BackupRoot,
-        [string[]]$PlannedPaths,
-        [string[]]$HadExistingPaths
-    )
-    # Always inspect the ACTUAL backup directory contents so recovery works even if killed
-    # between moving a path and updating the journal.
-    $toRestore = New-Object System.Collections.Generic.HashSet[string]([System.StringComparer]::OrdinalIgnoreCase)
-    foreach ($rel in (Get-PresentManagedPaths -RootDir $BackupRoot)) {
-        $toRestore.Add($rel) | Out-Null
-    }
-    foreach ($rel in $HadExistingPaths) {
-        if (Test-Path -LiteralPath (Join-Path $BackupRoot $rel)) {
-            $toRestore.Add($rel) | Out-Null
+function Get-SafeUpdatePath {
+    param([string]$Root, [string]$RelativePath)
+    $current = $Root
+    foreach ($part in ($RelativePath -split '\\')) {
+        $current = Join-Path $current $part
+        if ((Test-Path -LiteralPath $current) -and
+            ((Get-Item -LiteralPath $current -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw 'Update paths cannot traverse a reparse point.'
         }
     }
-    foreach ($rel in $toRestore) {
-        $bakPath = Join-Path $BackupRoot $rel
-        $livePath = Join-Path $TargetRoot $rel
-        if (Test-Path -LiteralPath $bakPath) {
-            if (Test-Path -LiteralPath $livePath) {
-                Remove-Item -LiteralPath $livePath -Recurse -Force
-            }
-            $liveParent = Split-Path $livePath -Parent
-            New-Item -ItemType Directory -Path $liveParent -Force | Out-Null
-            Move-Item -LiteralPath $bakPath -Destination $livePath -Force
-        }
+    return $current
+}
+
+function Get-UpdateDirectory {
+    param([string]$TargetRoot, [string]$Path, [string]$Kind)
+    if (-not $Path) { return $null }
+    $name = Split-Path $Path -Leaf
+    $expected = Join-Path $TargetRoot $name
+    if ($name -notmatch ('^\.update-' + $Kind + '-[a-zA-Z0-9-]+$') -or
+        ![string]::Equals($expected, $Path, [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'Update journal contains an invalid recovery directory.'
     }
-    # Remove any newly introduced paths that did NOT exist before the failed update.
-    if ($PlannedPaths -and $PlannedPaths.Count -gt 0) {
-        $hadSet = New-Object System.Collections.Generic.HashSet[string]([System.StringComparer]::OrdinalIgnoreCase)
-        foreach ($h in $HadExistingPaths) { $hadSet.Add($h) | Out-Null }
-        foreach ($rel in $PlannedPaths) {
-            if (-not $hadSet.Contains($rel)) {
-                $newOnly = Join-Path $TargetRoot $rel
-                if (Test-Path -LiteralPath $newOnly) {
-                    Remove-Item -LiteralPath $newOnly -Recurse -Force
-                }
-            }
+    return Get-SafeUpdatePath -Root $TargetRoot -RelativePath $name
+}
+
+function Get-SafeTreeEntries {
+    param([string]$Path)
+    $pending = New-Object 'System.Collections.Generic.Stack[System.IO.FileSystemInfo]'
+    $pending.Push((Get-Item -LiteralPath $Path -Force))
+    while ($pending.Count -gt 0) {
+        $entry = $pending.Pop()
+        if ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+            throw 'Update paths cannot contain a reparse point.'
         }
-    }
-    # Verify every path recorded as pre-existing is now present in TargetRoot before declaring recovery successful.
-    foreach ($rel in $HadExistingPaths) {
-        if (!(Test-Path -LiteralPath (Join-Path $TargetRoot $rel))) {
-            throw "Recovery verification failed: expected pre-existing path is missing: $rel"
+        $entry
+        if ($entry.PSIsContainer) {
+            foreach ($child in (Get-ChildItem -LiteralPath $entry.FullName -Force)) { $pending.Push($child) }
         }
     }
 }
 
-function Invoke-StartupRecovery {
-    param([string]$TargetRoot)
-    $journalExists = Test-Path -LiteralPath $statePath -PathType Leaf
-    $leftoverBackups = @(Get-ChildItem -LiteralPath $TargetRoot -Force -Directory | Where-Object { $_.Name -like '.update-backup-*' } | Sort-Object LastWriteTime -Descending)
-    $leftoverStages = @(Get-ChildItem -LiteralPath $TargetRoot -Force -Directory | Where-Object { $_.Name -like '.update-stage-*' })
+function Remove-UpdatePath {
+    param([string]$Path)
+    $null = Get-SafeTreeEntries -Path $Path
+    Remove-Item -LiteralPath $Path -Recurse -Force
+}
 
-    if (-not $journalExists -and $leftoverBackups.Count -eq 0 -and $leftoverStages.Count -eq 0) {
-        return
-    }
-
-    Write-Output 'Detected interrupted previous update; starting reconciled recovery...'
-    $parsed = $null
-    if ($journalExists) {
-        try {
-            $raw = Get-Content -LiteralPath $statePath -Raw -Encoding UTF8
-            $parsed = $raw | ConvertFrom-Json
-        } catch {
-            Write-Warning 'Update journal is corrupt/unreadable; reconciling directly from backup directories.'
-            $parsed = $null
+function Get-PathFingerprint {
+    param([string]$Path)
+    $item = Get-Item -LiteralPath $Path -Force
+    $entries = Get-SafeTreeEntries -Path $Path | Sort-Object FullName
+    $records = foreach ($entry in $entries) {
+        $relative = $entry.FullName.Substring($item.FullName.Length)
+        if ($entry.PSIsContainer) {
+            [pscustomobject]@{ path = $relative; type = 'directory' }
+        } else {
+            [pscustomobject]@{ path = $relative; type = 'file'; sha256 = (Get-FileHash -LiteralPath $entry.FullName).Hash }
         }
     }
+    $json = ConvertTo-Json -InputObject @($records) -Depth 3 -Compress
+    $hasher = [Security.Cryptography.SHA256]::Create()
+    try { return [BitConverter]::ToString($hasher.ComputeHash([Text.Encoding]::UTF8.GetBytes($json))) }
+    finally { $hasher.Dispose() }
+}
 
-    # IMPORTANT: If recovery fails at any point, do NOT delete the journal or backup directories!
-    if ($null -ne $parsed -and $parsed.phase -eq 'committed') {
-        foreach ($bak in $leftoverBackups) {
-            Remove-Item -LiteralPath $bak.FullName -Recurse -Force
-        }
-        foreach ($stg in $leftoverStages) {
-            Remove-Item -LiteralPath $stg.FullName -Recurse -Force
-        }
-        if ($journalExists) {
-            Remove-Item -LiteralPath $statePath -Force
-        }
-        return
+function Restore-FromBackupReconciled {
+    param([string]$TargetRoot, [string]$BackupRoot, [string]$StageRoot, $Plan)
+    if (!$BackupRoot -or !(Test-Path -LiteralPath $BackupRoot -PathType Container)) {
+        throw 'Recovery verification failed: the application backup directory is missing.'
     }
 
-    $backupDir = $null
-    if ($null -ne $parsed -and $parsed.backupDir -and (Test-Path -LiteralPath $parsed.backupDir)) {
-        $backupDir = $parsed.backupDir
-    } elseif ($leftoverBackups.Count -gt 0) {
-        $backupDir = $leftoverBackups[0].FullName
+    $restore = @{}
+    $verified = @{}
+    $oldPaths = @($Plan.hadExistingPaths)
+    # Check the entire rollback before modifying any live path.
+    foreach ($rel in $oldPaths) {
+        $livePath = Get-SafeUpdatePath -Root $TargetRoot -RelativePath $rel
+        $backupPath = Get-SafeUpdatePath -Root $BackupRoot -RelativePath $rel
+        $fingerprint = if ($Plan.schemaVersion -eq 3) { $Plan.previousFingerprints.$rel } else { $null }
+        if ($Plan.schemaVersion -eq 3 -and -not $fingerprint) {
+            throw 'Recovery verification failed: an original path fingerprint is missing.'
+        }
+        if (Test-Path -LiteralPath $backupPath) {
+            $actual = Get-PathFingerprint -Path $backupPath
+            if ($fingerprint -and $actual -cne $fingerprint) {
+                throw "Recovery verification failed: backup content is incomplete: $rel"
+            }
+            $restore[$rel] = $backupPath
+            $verified[$rel] = $actual
+            continue
+        }
+        # An unprocessed original may still be live. Legacy journals have no original hash.
+        $untouched = if ($fingerprint) {
+            (Test-Path -LiteralPath $livePath) -and ((Get-PathFingerprint -Path $livePath) -ceq $fingerprint)
+        } else {
+            $StageRoot -and (Test-Path -LiteralPath (Get-SafeUpdatePath -Root $StageRoot -RelativePath $rel)) -and
+                (Test-Path -LiteralPath $livePath)
+        }
+        if (-not $untouched) {
+            throw "Recovery verification failed: original path missing from the backup: $rel"
+        }
+        $verified[$rel] = Get-PathFingerprint -Path $livePath
     }
 
-    if ($backupDir) {
-        $planned = @()
-        $hadExisting = @()
-        if ($null -ne $parsed) {
-            if ($parsed.plannedPaths) { $planned = @($parsed.plannedPaths) }
-            if ($parsed.hadExistingPaths) { $hadExisting = @($parsed.hadExistingPaths) }
+    $scratch = Get-SafeUpdatePath -Root $BackupRoot -RelativePath '.restore'
+    $firstRestored = $false
+    foreach ($rel in $oldPaths) {
+        if (-not $restore.ContainsKey($rel)) { continue }
+        if (Test-Path -LiteralPath $scratch) { Remove-UpdatePath -Path $scratch }
+        New-Item -ItemType Directory -Path $scratch | Out-Null
+        $copy = Join-Path $scratch $rel
+        New-Item -ItemType Directory -Path (Split-Path $copy -Parent) -Force | Out-Null
+        Copy-Item -LiteralPath $restore[$rel] -Destination $copy -Recurse -Force
+        if ((Get-PathFingerprint -Path $copy) -cne $verified[$rel]) {
+            throw "Recovery verification failed: restored copy does not match: $rel"
         }
-        Restore-FromBackupReconciled -TargetRoot $TargetRoot -BackupRoot $backupDir -PlannedPaths $planned -HadExistingPaths $hadExisting
-        Write-Output "Recovered previous application files from $backupDir."
+        Move-ItemRelative -FromRoot $scratch -ToRoot $TargetRoot -RelativePath $rel
+        if (-not $firstRestored) {
+            $firstRestored = $true
+            Test-PauseHook -PhaseName 'after_first_restore_move'
+        }
     }
 
-    # Only clean up temporary directories and journal AFTER reconciliation verified OK.
-    foreach ($bak in $leftoverBackups) {
-        if (Test-Path -LiteralPath $bak.FullName) {
-            Remove-Item -LiteralPath $bak.FullName -Recurse -Force
+    foreach ($rel in $oldPaths) {
+        $livePath = Get-SafeUpdatePath -Root $TargetRoot -RelativePath $rel
+        if (!(Test-Path -LiteralPath $livePath) -or (Get-PathFingerprint -Path $livePath) -cne $verified[$rel]) {
+            throw "Recovery verification failed: restored path does not match: $rel"
         }
     }
-    foreach ($stg in $leftoverStages) {
-        if (Test-Path -LiteralPath $stg.FullName) {
-            Remove-Item -LiteralPath $stg.FullName -Recurse -Force
+    foreach ($rel in $Plan.plannedPaths) {
+        if ($rel -in $oldPaths) { continue }
+        $livePath = Get-SafeUpdatePath -Root $TargetRoot -RelativePath $rel
+        if (Test-Path -LiteralPath $livePath) { Remove-UpdatePath -Path $livePath }
+    }
+    return $verified
+}
+
+function Read-UpdateJournal {
+    param([string]$Path)
+    try {
+        if (Test-Path -LiteralPath $Path -PathType Leaf) {
+            return (Get-Content -LiteralPath $Path -Raw -Encoding UTF8 | ConvertFrom-Json -ErrorAction Stop)
+        }
+    } catch {
+        Write-Warning 'Update journal is corrupt or unreadable.'
+    }
+    return $null
+}
+
+function Assert-UpdatePlan {
+    param($Plan)
+    if ($Plan.schemaVersion -notin @(2, 3) -or $Plan.phase -notin @('swapping', 'committed', 'rolled_back') -or
+        $null -eq $Plan.plannedPaths -or $null -eq $Plan.hadExistingPaths -or
+        @($Plan.plannedPaths | Where-Object { $_ -notin $allManagedPaths }).Count -ne 0 -or
+        @($Plan.hadExistingPaths | Where-Object { $_ -notin $Plan.plannedPaths }).Count -ne 0) {
+        throw 'Recovery verification failed: the update journal is invalid.'
+    }
+}
+
+function Remove-UpdateRecoveryFiles {
+    param([string]$BackupRoot, [string]$StageRoot)
+    foreach ($dir in @($StageRoot, $BackupRoot)) {
+        if ($dir -and (Test-Path -LiteralPath $dir -PathType Container)) {
+            Remove-UpdatePath -Path $dir
         }
     }
-    if ($journalExists) {
+    if (Test-Path -LiteralPath $statePath) {
         Remove-Item -LiteralPath $statePath -Force
     }
 }
 
-# 1. Recover automatically if a previous update was interrupted mid-swap.
-Invoke-StartupRecovery -TargetRoot $resolvedInstall
+function Invoke-StartupRecovery {
+    param([string]$TargetRoot, [switch]$Quiet)
+    $journalExists = Test-Path -LiteralPath $statePath
+    $backups = @(Get-ChildItem -LiteralPath $TargetRoot -Force -Directory -Filter '.update-backup-*')
+    $stages = @(Get-ChildItem -LiteralPath $TargetRoot -Force -Directory -Filter '.update-stage-*')
+    if (-not $journalExists -and $backups.Count -eq 0 -and $stages.Count -eq 0) { return }
+    if ($backups.Count -gt 1 -or $stages.Count -gt 1) {
+        throw 'Recovery verification failed: multiple interrupted updates require manual recovery.'
+    }
+    if (-not $journalExists -and $stages.Count -eq 1) {
+        $stage = Get-UpdateDirectory -TargetRoot $TargetRoot -Path $stages[0].FullName -Kind 'stage'
+        $backup = if ($backups.Count -eq 1) {
+            Get-UpdateDirectory -TargetRoot $TargetRoot -Path $backups[0].FullName -Kind 'backup'
+        }
+        if ((Test-Path -LiteralPath (Get-SafeUpdatePath -Root $stage -RelativePath '.preparing') -PathType Leaf) -and
+            (!$backup -or @(Get-ChildItem -LiteralPath $backup -Force).Count -eq 0)) {
+            Remove-UpdateRecoveryFiles -BackupRoot $backup -StageRoot $stage
+            return
+        }
+    }
 
-# 2. Stop any running OpenLabel instance in the target directory.
-$existingStop = Join-Path $resolvedInstall 'scripts\stop.ps1'
-if (Test-Path -LiteralPath $existingStop -PathType Leaf) {
-    Write-Output 'Stopping any running OpenLabel instance in the target directory...'
-    & $existingStop
+    if (-not $Quiet) { Write-Output 'Detected interrupted previous update; verifying recovery data...' }
+    $plan = Read-UpdateJournal -Path $statePath
+    if ($null -eq $plan) {
+        if ($backups.Count -eq 0) {
+            throw 'Recovery verification failed: no application backup was found for the incomplete update.'
+        }
+        $backup = Get-UpdateDirectory -TargetRoot $TargetRoot -Path $backups[0].FullName -Kind 'backup'
+        $copyOfPlan = Get-SafeUpdatePath -Root $backup -RelativePath '.recovery-plan.json'
+        if (Test-Path -LiteralPath $copyOfPlan) {
+            $plan = Read-UpdateJournal -Path $copyOfPlan
+            if ($null -eq $plan) { throw 'Recovery verification failed: the backup plan cannot be read.' }
+        } else {
+            # Pre-v3 packages have no second plan. Restore the old material that is identifiable.
+            $old = @(Get-PresentManagedPaths -RootDir $backup)
+            if ($old.Count -eq 0 -or $stages.Count -ne 0) {
+                throw 'Recovery verification failed: the original installation cannot be established from this backup.'
+            }
+            $plan = [pscustomobject]@{
+                schemaVersion = 2; phase = 'swapping'; backupDir = $backup; stageDir = $null
+                plannedPaths = $old; hadExistingPaths = $old
+            }
+        }
+    }
+
+    Assert-UpdatePlan -Plan $plan
+    $backup = Get-UpdateDirectory -TargetRoot $TargetRoot -Path $plan.backupDir -Kind 'backup'
+    $stage = Get-UpdateDirectory -TargetRoot $TargetRoot -Path $plan.stageDir -Kind 'stage'
+    if (($backups.Count -eq 1 -and $backup -ine $backups[0].FullName) -or
+        ($stages.Count -eq 1 -and $stage -ine $stages[0].FullName)) {
+        throw 'Recovery verification failed: journal and recovery directory names differ.'
+    }
+    if ($plan.phase -eq 'swapping') {
+        $verified = Restore-FromBackupReconciled -TargetRoot $TargetRoot -BackupRoot $backup -StageRoot $stage -Plan $plan
+        Write-UpdateJournalAtomic -Path $statePath -State @{
+            schemaVersion = 3; phase = 'rolled_back'; backupDir = $backup; stageDir = $stage
+            plannedPaths = @($plan.plannedPaths); hadExistingPaths = @($plan.hadExistingPaths)
+            previousFingerprints = $verified
+        }
+        Write-Output 'Verified the previous application files.'
+    } else {
+        $expectedPaths = if ($plan.phase -eq 'committed') { @($plan.plannedPaths) } else { @($plan.hadExistingPaths) }
+        foreach ($rel in $expectedPaths) {
+            $livePath = Get-SafeUpdatePath -Root $TargetRoot -RelativePath $rel
+            $fingerprint = if ($plan.phase -eq 'rolled_back') { $plan.previousFingerprints.$rel } else { $plan.nextFingerprints.$rel }
+            if (!(Test-Path -LiteralPath $livePath) -or ($plan.schemaVersion -eq 3 -and
+                (!$fingerprint -or (Get-PathFingerprint -Path $livePath) -cne $fingerprint))) {
+                throw "Recovery verification failed: expected application path did not verify: $rel"
+            }
+        }
+    }
+    Remove-UpdateRecoveryFiles -BackupRoot $backup -StageRoot $stage
+}
+function Invoke-Install {
+    Invoke-StartupRecovery -TargetRoot $resolvedInstall
+
+    # 2. Stop any running OpenLabel instance in the target directory.
+    $existingStop = Join-Path $resolvedInstall 'scripts\stop.ps1'
+    if (Test-Path -LiteralPath $existingStop -PathType Leaf) {
+        Write-Output 'Stopping any running OpenLabel instance in the target directory...'
+        & $existingStop
+    }
+
+    # 3. Back up existing user data before upgrading.
+    $existingDb = Join-Path $DataDir 'openlabel.sqlite3'
+    if (-not $SkipBackup -and (Test-Path -LiteralPath $existingDb -PathType Leaf)) {
+        $backupRoot = Join-Path (Split-Path $DataDir -Parent) 'backups'
+        $stamp = (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
+        $backupPath = Join-Path $backupRoot "pre-upgrade-$stamp"
+        New-Item -ItemType Directory -Path $backupRoot -Force | Out-Null
+        Copy-Item -LiteralPath $DataDir -Destination $backupPath -Recurse -Force
+        Write-Output "Existing data backed up to $backupPath"
+    }
+
+    # 4. Staged, write-ahead journaled, rollback-safe file update.
+    $isSeparateInstall = $resolvedSource.ToLowerInvariant() -ne $resolvedInstall.ToLowerInvariant()
+    $stageDir = $null
+    $rollbackDir = $null
+    $plannedPaths = New-Object System.Collections.Generic.List[string]
+    $hadExistingPaths = New-Object System.Collections.Generic.List[string]
+    $previousFingerprints = @{}
+    $nextFingerprints = @{}
+    $plan = $null
+
+    try {
+        if ($isSeparateInstall) {
+            $stamp = (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + ([guid]::NewGuid().ToString('N').Substring(0, 8))
+            $stageDir = Join-Path $resolvedInstall ".update-stage-$stamp"
+            $rollbackDir = Join-Path $resolvedInstall ".update-backup-$stamp"
+            New-Item -ItemType Directory -Path $stageDir -Force | Out-Null
+            $preparing = Join-Path $stageDir '.preparing'
+            Write-UpdateJournalAtomic -Path $preparing -State @{ phase = 'preparing' }
+
+            Write-Output "Staging OpenLabel files in $stageDir..."
+            foreach ($folder in $updateFolders) {
+                $src = Join-Path $resolvedSource $folder
+                $dst = Join-Path $stageDir $folder
+                New-Item -ItemType Directory -Path (Split-Path $dst -Parent) -Force | Out-Null
+                Copy-Item -LiteralPath $src -Destination $dst -Recurse -Force
+                $plannedPaths.Add($folder) | Out-Null
+            }
+            foreach ($file in $updateFiles) {
+                $srcFile = Join-Path $resolvedSource $file
+                if (Test-Path -LiteralPath $srcFile -PathType Leaf) {
+                    $dstFile = Join-Path $stageDir $file
+                    New-Item -ItemType Directory -Path (Split-Path $dstFile -Parent) -Force | Out-Null
+                    Copy-Item -LiteralPath $srcFile -Destination $dstFile -Force
+                    $plannedPaths.Add($file) | Out-Null
+                }
+            }
+
+            # Verify critical staged files exist before touching the live installation.
+            foreach ($required in @('frontend\dist\index.html', 'scripts\setup-python.ps1', 'backend\openlabel\main.py')) {
+                if (!(Test-Path -LiteralPath (Join-Path $stageDir $required) -PathType Leaf)) {
+                    throw "Staged update is missing required file: $required"
+                }
+            }
+
+            # Snapshot pre-existing paths BEFORE any move, then persist write-ahead atomic journal!
+            foreach ($rel in $plannedPaths) {
+                $nextFingerprints[$rel] = Get-PathFingerprint -Path (Get-SafeUpdatePath -Root $stageDir -RelativePath $rel)
+                $livePath = Get-SafeUpdatePath -Root $resolvedInstall -RelativePath $rel
+                if (Test-Path -LiteralPath $livePath) {
+                    $hadExistingPaths.Add($rel) | Out-Null
+                    $previousFingerprints[$rel] = Get-PathFingerprint -Path $livePath
+                }
+            }
+            New-Item -ItemType Directory -Path $rollbackDir -Force | Out-Null
+            $plan = @{
+                schemaVersion = 3
+                phase = 'swapping'
+                stageDir = $stageDir
+                backupDir = $rollbackDir
+                plannedPaths = @($plannedPaths)
+                hadExistingPaths = @($hadExistingPaths)
+                previousFingerprints = $previousFingerprints
+                nextFingerprints = $nextFingerprints
+            }
+            Write-UpdateJournalAtomic -Path (Join-Path $rollbackDir '.recovery-plan.json') -State $plan
+            Write-UpdateJournalAtomic -Path $statePath -State $plan
+            Remove-Item -LiteralPath $preparing -Force
+
+            # Move existing live items into rollback backup.
+            $firstBackupMoved = $false
+            foreach ($rel in $hadExistingPaths) {
+                Move-ItemRelative -FromRoot $resolvedInstall -ToRoot $rollbackDir -RelativePath $rel
+                if (-not $firstBackupMoved) {
+                    $firstBackupMoved = $true
+                    Test-PauseHook -PhaseName 'after_first_backup_move'
+                }
+            }
+
+            # Move staged items into live installation.
+            Write-Output "Activating staged OpenLabel files in $resolvedInstall..."
+            $firstSwapMoved = $false
+            foreach ($rel in $plannedPaths) {
+                Move-ItemRelative -FromRoot $stageDir -ToRoot $resolvedInstall -RelativePath $rel
+                if (-not $firstSwapMoved) {
+                    $firstSwapMoved = $true
+                    Test-PauseHook -PhaseName 'after_first_swap_move'
+                }
+            }
+        }
+
+        if ($SimulateFailureAfterSwap) {
+            throw 'Simulated update failure after file swap.'
+        }
+
+        $toolsSource = Join-Path $resolvedSource '.tools'
+        $setupArgs = @{ RuntimeOnly = $true }
+        if ((Test-Path -LiteralPath $toolsSource -PathType Container) -and $isSeparateInstall) {
+            $setupArgs['ToolsSource'] = $toolsSource
+        }
+        & (Join-Path $resolvedInstall 'scripts\setup-python.ps1') @setupArgs
+
+        if ($CreateShortcut) {
+            $programsDir = [Environment]::GetFolderPath('Programs')
+            $shortcutDir = Join-Path $programsDir 'OpenLabel'
+            New-Item -ItemType Directory -Path $shortcutDir -Force | Out-Null
+            $shell = New-Object -ComObject WScript.Shell
+            $launchShortcut = $shell.CreateShortcut((Join-Path $shortcutDir 'OpenLabel.lnk'))
+            $launchShortcut.TargetPath = Join-Path $resolvedInstall 'OpenLabel.cmd'
+            $launchShortcut.WorkingDirectory = $resolvedInstall
+            $launchShortcut.Description = 'Start OpenLabel local dataset annotation platform'
+            $launchShortcut.Save()
+
+            $stopShortcut = $shell.CreateShortcut((Join-Path $shortcutDir 'Stop OpenLabel.lnk'))
+            $stopShortcut.TargetPath = Join-Path $resolvedInstall 'Stop-OpenLabel.cmd'
+            $stopShortcut.WorkingDirectory = $resolvedInstall
+            $stopShortcut.Description = 'Stop OpenLabel local service'
+            $stopShortcut.Save()
+            Write-Output "Start Menu shortcuts created in $shortcutDir"
+        }
+
+        if ($isSeparateInstall) {
+            $committed = $plan.Clone()
+            $committed.phase = 'committed'
+            Write-UpdateJournalAtomic -Path $statePath -State $committed
+            Test-PauseHook -PhaseName 'before_commit_cleanup'
+        }
+    } catch {
+        $originalError = $_
+        if ($isSeparateInstall) {
+            if ((Test-Path -LiteralPath $statePath) -or
+                ($rollbackDir -and (Test-Path -LiteralPath (Join-Path $rollbackDir '.recovery-plan.json')))) {
+                Invoke-StartupRecovery -TargetRoot $resolvedInstall
+            } else {
+                # Neither journal exists, so this attempt did not move a live path.
+                Remove-UpdateRecoveryFiles -BackupRoot $rollbackDir -StageRoot $stageDir
+            }
+        }
+        throw $originalError
+    }
+
+    if ($isSeparateInstall) { Invoke-StartupRecovery -TargetRoot $resolvedInstall -Quiet }
+    Write-Output "OpenLabel installation complete."
+    Write-Output "  Application: $resolvedInstall"
+    Write-Output "  User data:   $DataDir (preserved)"
+    Write-Output "Double-click OpenLabel.cmd to launch."
 }
 
-# 3. Back up existing user data before upgrading.
-$existingDb = Join-Path $DataDir 'openlabel.sqlite3'
-if (-not $SkipBackup -and (Test-Path -LiteralPath $existingDb -PathType Leaf)) {
-    $backupRoot = Join-Path (Split-Path $DataDir -Parent) 'backups'
-    $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
-    $backupPath = Join-Path $backupRoot "pre-upgrade-$stamp"
-    New-Item -ItemType Directory -Path $backupRoot -Force | Out-Null
-    Copy-Item -LiteralPath $DataDir -Destination $backupPath -Recurse -Force
-    Write-Output "Existing data backed up to $backupPath"
-}
-
-# 4. Staged, write-ahead journaled, rollback-safe file update.
-$isSeparateInstall = $resolvedSource.ToLowerInvariant() -ne $resolvedInstall.ToLowerInvariant()
-$stageDir = $null
-$rollbackDir = $null
-$plannedPaths = New-Object System.Collections.Generic.List[string]
-$hadExistingPaths = New-Object System.Collections.Generic.List[string]
-
+$updateLockPath = Get-SafeUpdatePath -Root $resolvedInstall -RelativePath '.openlabel-update.lock'
+$null = Get-SafeUpdatePath -Root $resolvedInstall -RelativePath '.update-state.json'
 try {
-    if ($isSeparateInstall) {
-        $stamp = (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + ([guid]::NewGuid().ToString('N').Substring(0, 8))
-        $stageDir = Join-Path $resolvedInstall ".update-stage-$stamp"
-        $rollbackDir = Join-Path $resolvedInstall ".update-backup-$stamp"
-        New-Item -ItemType Directory -Path $stageDir -Force | Out-Null
-
-        Write-Output "Staging OpenLabel files in $stageDir..."
-        foreach ($folder in $updateFolders) {
-            $src = Join-Path $resolvedSource $folder
-            $dst = Join-Path $stageDir $folder
-            New-Item -ItemType Directory -Path (Split-Path $dst -Parent) -Force | Out-Null
-            Copy-Item -LiteralPath $src -Destination $dst -Recurse -Force
-            $plannedPaths.Add($folder) | Out-Null
-        }
-        foreach ($file in $updateFiles) {
-            $srcFile = Join-Path $resolvedSource $file
-            if (Test-Path -LiteralPath $srcFile -PathType Leaf) {
-                $dstFile = Join-Path $stageDir $file
-                New-Item -ItemType Directory -Path (Split-Path $dstFile -Parent) -Force | Out-Null
-                Copy-Item -LiteralPath $srcFile -Destination $dstFile -Force
-                $plannedPaths.Add($file) | Out-Null
-            }
-        }
-
-        # Verify critical staged files exist before touching the live installation.
-        foreach ($required in @('frontend\dist\index.html', 'scripts\setup-python.ps1', 'backend\openlabel\main.py')) {
-            if (!(Test-Path -LiteralPath (Join-Path $stageDir $required) -PathType Leaf)) {
-                throw "Staged update is missing required file: $required"
-            }
-        }
-
-        # Snapshot pre-existing paths BEFORE any move, then persist write-ahead atomic journal!
-        foreach ($rel in $plannedPaths) {
-            if (Test-Path -LiteralPath (Join-Path $resolvedInstall $rel)) {
-                $hadExistingPaths.Add($rel) | Out-Null
-            }
-        }
-        New-Item -ItemType Directory -Path $rollbackDir -Force | Out-Null
-        Write-UpdateJournalAtomic -Path $statePath -State @{
-            schemaVersion = 2
-            phase = 'swapping'
-            stageDir = $stageDir
-            backupDir = $rollbackDir
-            plannedPaths = @($plannedPaths)
-            hadExistingPaths = @($hadExistingPaths)
-        }
-
-        # Move existing live items into rollback backup.
-        $firstBackupMoved = $false
-        foreach ($rel in $hadExistingPaths) {
-            Move-ItemRelative -FromRoot $resolvedInstall -ToRoot $rollbackDir -RelativePath $rel
-            if (-not $firstBackupMoved) {
-                $firstBackupMoved = $true
-                Test-PauseHook -PhaseName 'after_first_backup_move'
-            }
-        }
-
-        # Move staged items into live installation.
-        Write-Output "Activating staged OpenLabel files in $resolvedInstall..."
-        $firstSwapMoved = $false
-        foreach ($rel in $plannedPaths) {
-            Move-ItemRelative -FromRoot $stageDir -ToRoot $resolvedInstall -RelativePath $rel
-            if (-not $firstSwapMoved) {
-                $firstSwapMoved = $true
-                Test-PauseHook -PhaseName 'after_first_swap_move'
-            }
-        }
-    }
-
-    if ($SimulateFailureAfterSwap) {
-        throw 'Simulated update failure after file swap.'
-    }
-
-    $toolsSource = Join-Path $resolvedSource '.tools'
-    $setupArgs = @{ RuntimeOnly = $true }
-    if ((Test-Path -LiteralPath $toolsSource -PathType Container) -and $isSeparateInstall) {
-        $setupArgs['ToolsSource'] = $toolsSource
-    }
-    & (Join-Path $resolvedInstall 'scripts\setup-python.ps1') @setupArgs
-
-    if ($CreateShortcut) {
-        $programsDir = [Environment]::GetFolderPath('Programs')
-        $shortcutDir = Join-Path $programsDir 'OpenLabel'
-        New-Item -ItemType Directory -Path $shortcutDir -Force | Out-Null
-        $shell = New-Object -ComObject WScript.Shell
-        $launchShortcut = $shell.CreateShortcut((Join-Path $shortcutDir 'OpenLabel.lnk'))
-        $launchShortcut.TargetPath = Join-Path $resolvedInstall 'OpenLabel.cmd'
-        $launchShortcut.WorkingDirectory = $resolvedInstall
-        $launchShortcut.Description = 'Start OpenLabel local dataset annotation platform'
-        $launchShortcut.Save()
-
-        $stopShortcut = $shell.CreateShortcut((Join-Path $shortcutDir 'Stop OpenLabel.lnk'))
-        $stopShortcut.TargetPath = Join-Path $resolvedInstall 'Stop-OpenLabel.cmd'
-        $stopShortcut.WorkingDirectory = $resolvedInstall
-        $stopShortcut.Description = 'Stop OpenLabel local service'
-        $stopShortcut.Save()
-        Write-Output "Start Menu shortcuts created in $shortcutDir"
-    }
-
-    # Commit complete: record committed journal atomically BEFORE deleting backup directory.
-    if ($isSeparateInstall) {
-        Write-UpdateJournalAtomic -Path $statePath -State @{
-            schemaVersion = 2
-            phase = 'committed'
-            stageDir = $stageDir
-            backupDir = $rollbackDir
-            plannedPaths = @($plannedPaths)
-            hadExistingPaths = @($hadExistingPaths)
-        }
-        Test-PauseHook -PhaseName 'before_commit_cleanup'
-        if ($stageDir -and (Test-Path -LiteralPath $stageDir)) {
-            Remove-Item -LiteralPath $stageDir -Recurse -Force -ErrorAction SilentlyContinue
-        }
-        if ($rollbackDir -and (Test-Path -LiteralPath $rollbackDir)) {
-            Remove-Item -LiteralPath $rollbackDir -Recurse -Force -ErrorAction SilentlyContinue
-        }
-        if (Test-Path -LiteralPath $statePath) {
-            Remove-Item -LiteralPath $statePath -Force -ErrorAction SilentlyContinue
-        }
-    }
-} catch {
-    $originalError = $_
-    if ($isSeparateInstall -and $rollbackDir -and (Test-Path -LiteralPath $rollbackDir)) {
-        Write-Warning "Update failed ($($originalError.Exception.Message)). Rolling back to previous working version..."
-        Restore-FromBackupReconciled -TargetRoot $resolvedInstall -BackupRoot $rollbackDir -PlannedPaths @($plannedPaths) -HadExistingPaths @($hadExistingPaths)
-        Remove-Item -LiteralPath $rollbackDir -Recurse -Force
-        if ($stageDir -and (Test-Path -LiteralPath $stageDir)) {
-            Remove-Item -LiteralPath $stageDir -Recurse -Force -ErrorAction SilentlyContinue
-        }
-        if (Test-Path -LiteralPath $statePath) {
-            Remove-Item -LiteralPath $statePath -Force
-        }
-    }
-    throw $originalError
+    $updateLock = [IO.File]::Open($updateLockPath, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+} catch [IO.IOException] {
+    throw 'Cannot lock this application installation. Another update may be in progress.'
 }
-
-Write-Output "OpenLabel installation complete."
-Write-Output "  Application: $resolvedInstall"
-Write-Output "  User data:   $DataDir (preserved)"
-Write-Output "Double-click OpenLabel.cmd to launch."
+try { Invoke-Install }
+finally { $updateLock.Dispose() }
