@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import type { AiSuggestion, AiTaskType } from '../../api/ai';
 import { projectPath, textNavigationPath, textPath, write } from '../../api/workspace';
 import type { Label, Project, TextAnnotationContent, TextItemDetail, TextNavigation, TextSpan } from '../../api/workspace';
 import { Dialog } from '../../app/Dialog';
 import { RequestError } from '../../app/RequestError';
 import { useQuery } from '../../app/useQuery';
+import { AiAssistPanel } from '../ai/AiAssistPanel';
 import { editorMessages } from '../../locales/editor';
 import { errorMessage } from '../../locales/messages';
 import type { Locale, Messages } from '../../locales/messages';
@@ -78,6 +80,12 @@ function TextEditorSession({ projectId, textId, context, text, locale, navigatio
   const [spanWarning, setSpanWarning] = useState('');
   const [modal, setModal] = useState<'negative' | 'help' | 'conflict' | 'recover' | ''>('');
   const [panelOpen] = useState(() => matchMedia('(min-width: 760px)').matches);
+  const [aiSuggestions, setAiSuggestions] = useState<AiSuggestion[]>([]);
+  const aiAllowedTasks: AiTaskType[] = isSpanTask
+    ? ['span_annotation']
+    : project.template === 'sentiment_analysis'
+      ? ['sentiment_analysis', 'text_classification']
+      : ['text_classification'];
 
   function enqueue(operation: () => Promise<void>) {
     writes.current = writes.current.then(operation).catch(() => { if (mounted.current) setStorageWarning(true); });
@@ -315,8 +323,14 @@ function TextEditorSession({ projectId, textId, context, text, locale, navigatio
         {isSpanTask ? (
           <article ref={docRef} className="text-document-body" onMouseUp={handleSelectionEnd} onKeyUp={handleSelectionEnd}>
             {segments.map((seg) => {
+              const hasAiOverlap = aiSuggestions.some((s) => {
+                const st = typeof s.payload.start === 'number' ? s.payload.start : -1;
+                const en = typeof s.payload.end === 'number' ? s.payload.end : -1;
+                return st < seg.end && en > seg.start;
+              });
               if (!seg.spans.length) {
-                return <span key={`${seg.start}-${seg.end}`} data-cp-start={seg.start} data-cp-end={seg.end}>{seg.text}</span>;
+                return <span key={`${seg.start}-${seg.end}`} className={hasAiOverlap ? 'text-span-suggested' : undefined}
+                  data-cp-start={seg.start} data-cp-end={seg.end}>{seg.text}</span>;
               }
               const topSpan = seg.spans.find((s) => s.id === selectedSpanId) ?? seg.spans[seg.spans.length - 1];
               const topLabel = labels.get(topSpan.label_id);
@@ -432,6 +446,23 @@ function TextEditorSession({ projectId, textId, context, text, locale, navigatio
             </>}
           </section>
         )}
+        <AiAssistPanel
+          projectId={projectId}
+          targetType="text"
+          targetId={textId}
+          currentRevision={state.revision}
+          allowedTasks={aiAllowedTasks}
+          classes={classes}
+          locale={locale}
+          text={text}
+          onSuggestionsChange={setAiSuggestions}
+          onApproved={(saved, newRevision) => {
+            const detail = saved as unknown as TextItemDetail;
+            restore(contentOf(detail));
+            queue.current?.useServer(newRevision);
+            navigation.refresh();
+          }}
+        />
         <section className="asset-completion">
           <h2>{editor.imageState}</h2>
           <span className={`editor-badge badge-${current.status}`}>{text[current.status]}</span>

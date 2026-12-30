@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
+import type { AiTaskType } from '../../api/ai';
 import { errorCode, importTextFiles, previewTextFiles, projectPath, textQuery } from '../../api/workspace';
 import type { Label, Project, TextImportPreview, TextImportResult, TextItemPage, TxtMode } from '../../api/workspace';
 import { RequestError } from '../../app/RequestError';
 import { useQuery } from '../../app/useQuery';
+import { BatchAiBar } from '../ai/BatchAiBar';
 import { errorMessage } from '../../locales/messages';
 import type { Locale, Messages } from '../../locales/messages';
 import { displayLabelName, textMessages } from '../../locales/text';
@@ -95,6 +97,11 @@ export function TextList({ project, text, locale, context, splitRevision }: {
   }
 
   const detectedColumns = Array.from(new Set((preview?.files ?? []).flatMap((f) => f.columns)));
+  const aiTasks: AiTaskType[] = project.task_type === 'span_annotation'
+    ? ['span_annotation']
+    : project.template === 'sentiment_analysis'
+      ? ['sentiment_analysis', 'text_classification']
+      : ['text_classification'];
 
   return (
     <section className="gallery" aria-label={text.texts}>
@@ -194,6 +201,7 @@ export function TextList({ project, text, locale, context, splitRevision }: {
         </section>
       )}
 
+      <BatchAiBar projectId={project.id} allowedTasks={aiTasks} locale={locale} text={text} />
       <div className="gallery-toolbar">
         <h2>{items.data ? text.totalTexts(items.data.total) : text.texts}</h2>
         <div className="filters">
