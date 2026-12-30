@@ -350,7 +350,7 @@ function TextEditorSession({ projectId, textId, context, text, locale, navigatio
             <button type="button" aria-label={t.previousText} title={t.previousText} disabled={!navigationData?.previous_id} onClick={() => go(navigationData?.previous_id)}>← {text.previous}</button>
             <div style={{ textAlign: 'center' }}>
               <strong>{navigationData ? t.position(navigationData.position, navigationData.total) : text.loading}</strong>
-              <small>{activeFilters.length ? activeFilters.join(' · ') : editor.allImages}</small>
+              <small>{activeFilters.length ? activeFilters.join(' · ') : t.allTexts}</small>
             </div>
             <button type="button" aria-label={t.nextText} title={t.nextText} disabled={!navigationData?.next_id} onClick={() => go(navigationData?.next_id)}>{text.next} →</button>
           </div>
@@ -392,13 +392,13 @@ function TextEditorSession({ projectId, textId, context, text, locale, navigatio
             {selectedSpan && <div className="selected-box">
               <h3>{t.selectedSpan}</h3>
               <p className="span-quote">{sliceCodePoints(initial.content, selectedSpan.start, selectedSpan.end)}</p>
-              <label className="field">{editor.classForBox}<select value={selectedSpan.label_id}
+              <label className="field">{t.classForSpan}<select value={selectedSpan.label_id}
                 onChange={(event) => upsertSpan({ ...selectedSpan, label_id: event.target.value })}>
                 {!labels.has(selectedSpan.label_id) && <option value={selectedSpan.label_id} disabled>{editor.unknownClass}</option>}
                 {classes.map((label) => <option key={label.id} value={label.id}>{label.name}</option>)}
               </select></label>
               <div className="coordinates" style={{ gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }}>
-                <div><dt>{t.spanRange} Start</dt><dd><input type="number" min={0} max={selectedSpan.end - 1} value={selectedSpan.start}
+                <div><dt>{t.spanStart}</dt><dd><input type="number" min={0} max={selectedSpan.end - 1} value={selectedSpan.start}
                   style={{ width: '100%', minHeight: '1.8rem', padding: '.15rem .3rem' }}
                   onChange={(event) => {
                     const nextStart = Number(event.target.value);
@@ -406,7 +406,7 @@ function TextEditorSession({ projectId, textId, context, text, locale, navigatio
                       upsertSpan({ ...selectedSpan, start: nextStart });
                     }
                   }} /></dd></div>
-                <div><dt>{t.spanRange} End</dt><dd><input type="number" min={selectedSpan.start + 1} max={initial.char_count} value={selectedSpan.end}
+                <div><dt>{t.spanEnd}</dt><dd><input type="number" min={selectedSpan.start + 1} max={initial.char_count} value={selectedSpan.end}
                   style={{ width: '100%', minHeight: '1.8rem', padding: '.15rem .3rem' }}
                   onChange={(event) => {
                     const nextEnd = Number(event.target.value);

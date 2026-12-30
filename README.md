@@ -6,19 +6,21 @@ OpenLabel is a free, MIT-licensed, offline-first dataset annotation platform bui
 
 ## Key Features
 
-- **Multiple Vision Tasks**
+- **Multiple Vision & Text Tasks**
   - **Object Detection & Polygon Segmentation:** Draw, select, move, and resize bounding boxes (`B`) or draw and edit multi-vertex polygons (`P`) with vertex dragging, midpoint insertion, and vertex removal.
   - **Image Classification:** Assign image-level classes with click buttons or `1`–`9` keyboard shortcuts, negative examples, and task-specific statistics/exports.
+  - **Text Classification & Sentiment Analysis Template:** Import UTF-8 TXT/CSV texts, classify with `1`–`9` shortcuts, or start from the built-in **Sentiment Analysis** template (`Positive`, `Negative`, `Neutral`, displayed as `Olumlu` / `Olumsuz` / `Nötr` in Turkish and customizable in Classes).
+  - **Text Span Annotation (NER):** Select words or phrases directly in the document to tag with class colors; edit span classes/boundaries or delete spans with exact **0-based Unicode code-point `[start, end)`** offsets across Python, JavaScript, Turkish letters, emojis, combining marks, and LF-normalized newlines.
 - **Reliable Local Editing**
-  - Precision SVG coordinate mapping with zoom/pan (`F`, `1:1`, `Space`, mouse wheel), 55-step Undo/Redo (`Ctrl+Z` / `Ctrl+Y`), revision-checked autosave (`409 Conflict` side-by-side resolution), and IndexedDB local draft recovery.
+  - Precision SVG coordinate mapping with zoom/pan (`F`, `1:1`, `Space`, mouse wheel), 55-step Undo/Redo (`Ctrl+Z` / `Ctrl+Y`), revision-checked autosave (`409 Conflict` side-by-side resolution), and IndexedDB local draft recovery for both image and text editors.
 - **Dataset Quality Control**
-  - Perceptual hashing (64-bit DCT pHash) to detect near-duplicate / similar images.
-  - Cross-split data leakage warnings when similar images land in different splits.
-  - Class imbalance, unused class, missing-from-training, tiny box, heavily overlapping cross-class box, near-duplicate box, and inconsistent similar-image label alerts.
+  - Perceptual hashing (64-bit DCT pHash) for images and normalized n-gram similarity for texts to detect near-duplicates.
+  - Cross-split data leakage warnings when similar items land in different splits.
+  - Class imbalance, unused class, missing-from-training, tiny/overlapping/near-duplicate box, whitespace/overlapping span, and inconsistent similar-item label alerts.
 - **Dataset Import, Splitting & Export**
-  - **Import:** Safely preview and import existing **YOLO Detection** and **COCO Detection** ZIP archives.
+  - **Import:** Safely preview and import **YOLO Detection** / **COCO Detection** ZIP archives and **UTF-8 TXT / CSV** text files (multi-file drag-and-drop, line/document modes, CSV column selection, deduplication).
   - **Deterministic Splitting:** Seed-based training / validation / optional test splitting with preview and revision-safe atomic apply.
-  - **Export:** **YOLO Detection**, **COCO Detection**, **YOLO Segmentation**, **COCO Segmentation**, **ImageFolder / YOLO Classify**, and **Classification CSV + Images** ZIP archives.
+  - **Export:** **YOLO Detection**, **COCO Detection**, **YOLO Segmentation**, **COCO Segmentation**, **ImageFolder / YOLO Classify**, **Classification CSV + Images**, formula-injection-safe **Text CSV**, and versioned **OpenLabel JSON (`v1.0`)** ZIP archives.
 - **Accessible Bilingual UI**
   - Full **English** and **Turkish** interface (including errors, quality reports, and previews), persistent **Light & Dark theme**, and gallery/editor filtering by **status**, **split**, and **class**.
 

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { assetMedia, assetQuery, navigationPath, read, write } from './workspace';
-import { galleryRoute, readGalleryContext } from '../features/editor/navigation';
+import { assetMedia, assetQuery, navigationPath, read, textNavigationPath, textQuery, write } from './workspace';
+import { galleryRoute, parseProjectRoute, readGalleryContext, textRoute } from '../features/editor/navigation';
 import { errorMessage, messages } from '../locales/messages';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -34,6 +34,15 @@ describe('workspace API', () => {
     const route = galleryRoute('a'.repeat(32), { status: 'labeled', split: 'train', label: 'lbl_1', page: 2 });
     expect(route).toContain('label=lbl_1');
     expect(readGalleryContext(route.split('?')[1])).toEqual({ status: 'labeled', split: 'train', label: 'lbl_1', page: 2 });
+    expect(textQuery('a/b', 2, 'pending', 'val', 'l2')).toBe('/api/v1/projects/a%2Fb/texts?page=2&status=pending&split=val&label_id=l2');
+    expect(textNavigationPath('a/b', 't1', 'labeled', '', 'l2')).toBe('/api/v1/projects/a%2Fb/texts/t1/navigation?status=labeled&label_id=l2');
+    const tRoute = textRoute('a'.repeat(32), { status: 'pending', split: 'train', label: 'l2', page: 1 }, 'c'.repeat(32));
+    expect(parseProjectRoute(tRoute)).toEqual({
+      projectId: 'a'.repeat(32),
+      assetId: undefined,
+      textId: 'c'.repeat(32),
+      context: { status: 'pending', split: 'train', label: 'l2', page: 1 },
+    });
   });
 
   it('preserves revision conflict status and passes an abort signal for a structured PUT', async () => {

@@ -25,7 +25,12 @@ OpenLabel, Windows ile birlikte gelen **Windows PowerShell 5.1** ve **PowerShell
 
 ### Proje Oluşturma ve Veri Seti İçe Aktarma
 
-- **Yeni proje:** **Projeler** ekranında **Yeni proje** düğmesine bas. Proje adını ve görev türünü (**Nesne tespiti** veya **Görüntü sınıflandırma**) seç.
+- **Yeni proje:** **Projeler** ekranında **Yeni proje** düğmesine bas. Proje adını ve görev türünü seç:
+  - **Nesne tespiti** (kutu + polygon segmentasyonu)
+  - **Görüntü sınıflandırma**
+  - **Metin sınıflandırma**
+  - **Duygu analizi (şablon)** — varsayılan `Positive`, `Negative`, `Neutral` sınıflarıyla açılır (Türkçe arayüzde `Olumlu (Positive)`, `Olumsuz (Negative)`, `Nötr (Neutral)` olarak görünür ve **Sınıflar** sekmesinden özelleştirilebilir)
+  - **Metin parçası etiketleme (NER)**
 - **Veri seti içe aktar:** Mevcut **YOLO Detection** veya **COCO Detection** ZIP paketini seçip ön izle, sınıf/görüntü/küme sayılarını doğrula ve yeni proje olarak aç.
 - **Sınıflar:** Proje içindeki **Sınıflar** sekmesinden sınıfları ekle, yeniden adlandır veya kullanılmayanları sil.
 
@@ -49,6 +54,13 @@ OpenLabel, Windows ile birlikte gelen **Windows PowerShell 5.1** ve **PowerShell
 - Sağ panelden sınıf seçebilir veya **`1`–`9`** klavye kısayollarıyla hızlıca sınıf atayabilirsin.
 - **Negatif örnek** ile sınıf atanmayan görüntüleri işaretleyebilirsin.
 
+### Metin İçe Aktarma, Sınıflandırma, Duygu Analizi ve Aralık Etiketleme (NER)
+
+- **UTF-8 TXT ve CSV içe aktarma:** Metin projelerinde **Metinler** sekmesine çoklu `.txt` / `.csv` dosyalarını sürükle-bırak ile ekle. TXT dosyalarını tek belge veya satır başına bir metin olarak bölebilir, CSV sütununu otomatik algılayabilir ya da seçebilirsin. İçe aktarma öncesi ön izleme geçerli, yinelenen ve boş kayıt sayılarını ile dosya bazlı hataları gösterir. Tüm satır sonları (`\r\n`, `\r`) kanonik `\n` biçimine dönüştürülür.
+- **Metin sınıflandırma ve Duygu analizi:** Metni aç, sağ panelden sınıf seç veya **`1`–`9`** tuşlarıyla hızlıca sınıflandır. Önceki/sonraki metin gezinmesi (`← / →`), `Ctrl+Z` / `Ctrl+Y` (55 adım), `Ctrl+S`, revizyon çakışması incelemesi ve IndexedDB taslak kurtarma desteklenir.
+- **Metin parçası etiketleme (Span / NER):** Aktif sınıfı seç (`1`–`9`), metin içinden kelime veya ifadeyi sürükleyerek işaretle. Renkli aralığa tıklayarak sınıfını değiştirebilir, kod noktası başlangıç/bitiş sınırlarını düzenleyebilir veya silebilirsin (`Delete`).
+- **Aralık konum sözleşmesi:** Tüm metin aralıkları 0 tabanlı **Unicode kod noktası `[start, end)`** yarı-açık aralığı olarak saklanır (`start` dahil, `end` hariç). Türkçe karakterler, emojiler, birleşik Unicode işaretleri ve çok satırlı metinlerde tarayıcı ile Python arasında bire bir konum uyumu korunur.
+
 ### İstatistikler, Küme Bölme ve Gelişmiş Kalite Kontrolü
 
 - **İstatistikler:** Görev türüne göre etiketleme ilerlemesi, küme dağılımı ve sınıf dağılımı.
@@ -62,6 +74,7 @@ OpenLabel, Windows ile birlikte gelen **Windows PowerShell 5.1** ve **PowerShell
 
 - **Nesne tespiti / segmentasyon projeleri:** YOLO Detection, COCO Detection, YOLO Segmentation, COCO Segmentation.
 - **Görüntü sınıflandırma projeleri:** ImageFolder / YOLO Classify (`folder_cls`) ve Sınıflandırma CSV + Görüntüler (`csv_cls`).
+- **Metin projeleri:** Formül enjeksiyonuna karşı korumalı **Metin CSV (`csv_text`)** (`=`, `+`, `-`, `@`, `\t`, `\r` ile başlayan hücreler `'` önekiyle güvenli yazılır) ve sürümlendirilmiş **OpenLabel JSON v1.0 (`openlabel_json`)** (`schema_version: "1.0"`, `offset_unit: "unicode_code_point"`, `line_endings: "lf"`).
 - Dışa aktarma ön izlemesi dahil edilen/dışarıda kalan görüntüleri ve kalite bulgularını gösterir; veri değişirse yeni ön izleme istenir.
 
 ### Tema ve Dil
