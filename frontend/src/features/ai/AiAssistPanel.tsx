@@ -12,6 +12,7 @@ import { ApiError } from '../../api/workspace';
 import type { Label } from '../../api/workspace';
 import { aiErrorText, aiMessages } from '../../locales/ai';
 import type { Locale, Messages } from '../../locales/messages';
+import { canApproveSuggestion, filterSuggestionsByConfidence, isSuggestionStale } from './suggestions';
 import './ai.css';
 
 interface AiAssistPanelProps {
@@ -54,6 +55,8 @@ export function AiAssistPanel({
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [running, setRunning] = useState(false);
   const [busyAction, setBusyAction] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState<Record<string, number>>({});
   const [lastInfo, setLastInfo] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -152,6 +155,28 @@ export function AiAssistPanel({
     }
   }
 
+  function startEditPayload(sug: AiSuggestion) {
+    const p = sug.payload;
+    if (typeof p.start === 'number' && typeof p.end === 'number') {
+      setEditDraft({ start: p.start, end: p.end });
+      setEditingId(sug.id);
+    } else if (typeof p.x === 'number' && typeof p.y === 'number' && typeof p.width === 'number' && typeof p.height === 'number') {
+      setEditDraft({ x: p.x, y: p.y, width: p.width, height: p.height });
+      setEditingId(sug.id);
+    }
+  }
+
+  async function saveEditPayload(sug: AiSuggestion) {
+    setError(null);
+    try {
+      await updateSuggestion(projectId, sug.id, { payload: { ...sug.payload, ...editDraft } });
+      setEditingId(null);
+      await refreshSuggestions();
+    } catch (err) {
+      showError(err);
+    }
+  }
+
   async function handleApprove(ids: string[]) {
     if (ids.length === 0) return;
     setBusyAction(true);
@@ -181,8 +206,8 @@ export function AiAssistPanel({
     }
   }
 
-  const filtered = suggestions.filter((s) => s.confidence >= minFilter);
-  const hasStale = filtered.some((s) => s.target_revision !== currentRevision);
+  const filtered = filterSuggestionsByConfidence(suggestions, minFilter);
+  const hasStale = filtered.some((s) => isSuggestionStale(s, currentRevision));
 
   return (
     <section className="ai-panel" aria-label={t.aiAssist}>
@@ -320,9 +345,12 @@ export function AiAssistPanel({
       ) : (
         <div className="ai-suggestion-list">
           {filtered.map((sug) => {
-            const stale = sug.target_revision !== currentRevision;
+            const stale = isSuggestionStale(sug, currentRevision);
+            const approvable = canApproveSuggestion(sug, currentRevision);
             const checked = selectedIds.has(sug.id);
             const spanPreview = typeof sug.payload.text === 'string' ? sug.payload.text : null;
+            const isEditable = (typeof sug.payload.start === 'number' && typeof sug.payload.end === 'number')
+              || (typeof sug.payload.x === 'number' && typeof sug.payload.width === 'number' && !Array.isArray(sug.payload.points));
             return (
               <div key={sug.id} className="ai-suggestion-item">
                 <div className="ai-suggestion-top">
@@ -348,23 +376,54 @@ export function AiAssistPanel({
                   <span className="muted" style={{ fontSize: '0.78rem' }}>“{spanPreview}”</span>
                 )}
 
+                {editingId === sug.id && (
+                  <div className="ai-inline-row" style={{ gap: '0.3rem' }}>
+                    {Object.entries(editDraft).map(([k, val]) => (
+                      <label key={k} style={{ fontSize: '0.72rem', display: 'inline-flex', alignItems: 'center', gap: '0.2rem' }}>
+                        {k}
+                        <input
+                          type="number"
+                          value={val}
+                          onChange={(e) => setEditDraft((prev) => ({ ...prev, [k]: Number(e.target.value) }))}
+                          style={{ width: '54px', padding: '0.15rem 0.25rem', fontSize: '0.75rem' }}
+                        />
+                      </label>
+                    ))}
+                    <button type="button" className="primary" style={{ padding: '0.2rem 0.45rem', fontSize: '0.75rem' }}
+                      onClick={() => void saveEditPayload(sug)}>{text.save}</button>
+                    <button type="button" className="ghost" style={{ padding: '0.2rem 0.4rem', fontSize: '0.75rem' }}
+                      onClick={() => setEditingId(null)}>{text.cancel}</button>
+                  </div>
+                )}
+
                 <div className="ai-inline-row" style={{ justifyContent: 'space-between' }}>
                   <select
                     aria-label={t.aiEditClass}
                     value={sug.mapped_label_id ?? ''}
                     onChange={(e) => void handleRemap(sug.id, e.target.value)}
-                    style={{ flex: 1, minWidth: '110px', fontSize: '0.8rem', padding: '0.25rem' }}
+                    style={{ flex: 1, minWidth: '100px', fontSize: '0.8rem', padding: '0.25rem' }}
                   >
                     <option value="">{t.aiUnmapped}</option>
                     {classes.map((lbl) => (
                       <option key={lbl.id} value={lbl.id}>{lbl.name}</option>
                     ))}
                   </select>
+                  {isEditable && editingId !== sug.id && (
+                    <button
+                      type="button"
+                      className="ghost"
+                      style={{ padding: '0.25rem 0.45rem', fontSize: '0.78rem' }}
+                      disabled={busyAction || stale}
+                      onClick={() => startEditPayload(sug)}
+                    >
+                      ✎
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="primary"
                     style={{ padding: '0.25rem 0.55rem', fontSize: '0.8rem' }}
-                    disabled={busyAction || stale || !sug.mapped_label_id}
+                    disabled={busyAction || !approvable}
                     onClick={() => void handleApprove([sug.id])}
                   >
                     {t.aiApprove}
