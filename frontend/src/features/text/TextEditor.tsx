@@ -464,7 +464,7 @@ function TextEditorSession({ projectId, textId, context, text, locale, navigatio
           }}
         />
         <section className="asset-completion">
-          <h2>{editor.imageState}</h2>
+          <h2>{editor.textState}</h2>
           <span className={`editor-badge badge-${current.status}`}>{text[current.status]}</span>
           <label className="field">{text.split}<select value={current.split} onChange={(event) => update({ ...current, split: event.target.value as TextAnnotationContent['split'] })}>
             {(['unassigned', 'train', 'val', 'test'] as const).map((split) => <option key={split} value={split}>{text[split]}</option>)}
