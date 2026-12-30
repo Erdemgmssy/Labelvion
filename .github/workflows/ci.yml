@@ -25,6 +25,13 @@ jobs:
           node-version: '24'
           cache: npm
           cache-dependency-path: frontend/package-lock.json
+      - name: Reject tracked local data and artifacts
+        shell: pwsh
+        run: |
+          $patterns = '(^|/)(\.venv|\.tools|\.run|dist-package|datasets|exports|private|models|node_modules)/|(^|/)\.env(\.|$)|\.(sqlite3(-[^/]+)?|sqlite|db|onnx|onnx_data|safetensors|gguf|ckpt|pt|pth|pickle|pkl|zip|key|pem|pfx)$'
+          if (git ls-files | Where-Object { $_ -match $patterns }) {
+            throw 'Tracked paths include local artifacts, data, model weights or private configuration.'
+          }
       - name: Install verified runtime and test dependencies
         shell: pwsh
         run: |

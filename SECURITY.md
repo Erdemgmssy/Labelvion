@@ -20,3 +20,7 @@ If you discover a security issue in Labelvion:
 1. **Do not** open a public issue containing exploit details or sensitive user data.
 2. Report it privately through GitHub Security Advisories (once the repository is published) or directly to the repository maintainer.
 3. Include a minimal reproduction, affected component/version, and expected impact.
+
+## Before Publishing
+
+Use synthetic screenshots and examples. Keep datasets, model weights, export archives, local environments and credentials out of Git. The CI tracked-file check is a second check alongside `.gitignore`. Review historical commit author and committer metadata before a public push. Audit documents and existing commit history may contain contact information even when the current application package does not.
