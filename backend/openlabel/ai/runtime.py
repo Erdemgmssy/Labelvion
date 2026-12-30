@@ -195,6 +195,8 @@ class ModelSessionCache:
                 if tok_mod is None:
                     raise RuntimeError("tokenizers_unavailable")
                 tokenizer = tok_mod.Tokenizer.from_file(str(tokenizer_path))
+                if hasattr(tokenizer, "compile"):
+                    tokenizer = tokenizer.compile()
 
             bundle = LoadedModelBundle(
                 model_id=model_id,

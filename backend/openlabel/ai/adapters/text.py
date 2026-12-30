@@ -1,5 +1,6 @@
 import time
 from typing import Any
+import unicodedata
 
 import numpy as np
 
@@ -13,6 +14,98 @@ from openlabel.ai.adapters.base import (
 )
 from openlabel.ai.manifest import ModelManifest
 from openlabel.ai.runtime import LoadedModelBundle
+
+
+SPECIAL_TOKENS = frozenset({
+    "[CLS]", "[SEP]", "[PAD]", "[MASK]", "[UNK]",
+    "<s>", "</s>", "<pad>", "<unk>", "<mask>",
+})
+
+
+def _encode_text(tokenizer: Any, text: str, pair: str | None = None) -> Any:
+    if pair is None:
+        return tokenizer.encode(text)
+    try:
+        return tokenizer.encode((text, pair))
+    except TypeError:
+        return tokenizer.encode(text, pair)
+
+
+def _extract_tokens(tokenizer: Any, encoding: Any, limit: int) -> list[str]:
+    if hasattr(encoding, "tokens"):
+        return list(encoding.tokens[:limit])
+    ids = list(encoding.ids[:limit])
+    if hasattr(tokenizer, "id_to_token"):
+        return [tokenizer.id_to_token(int(tid)) or "" for tid in ids]
+    return ["" for _ in ids]
+
+
+def _strip_accents(value: str) -> str:
+    return "".join(ch for ch in unicodedata.normalize("NFD", value) if unicodedata.category(ch) != "Mn")
+
+
+def align_tokens_to_text(text: str, tokens: list[str]) -> list[tuple[int, int]]:
+    """Map WordPiece/SentencePiece/BPE/WordLevel tokens to 0-based Unicode code-point [start, end) spans."""
+    offsets: list[tuple[int, int]] = []
+    cursor = 0
+    text_len = len(text)
+
+    for raw in tokens:
+        if not raw or raw in SPECIAL_TOKENS:
+            offsets.append((0, 0))
+            continue
+        piece = raw
+        if piece.startswith("##"):
+            piece = piece[2:]
+        elif piece.startswith("▁"):
+            piece = piece[1:]
+        elif piece.startswith("Ġ"):
+            piece = piece[1:]
+        if not piece:
+            offsets.append((0, 0))
+            continue
+
+        # Direct forward search from cursor
+        idx = text.find(piece, cursor)
+        if idx != -1 and idx - cursor <= 64:
+            end = idx + len(piece)
+            offsets.append((idx, end))
+            cursor = end
+            continue
+
+        # Case-insensitive / accent-normalized fallback (handles uncased or NFD-normalized tokenizers)
+        window_end = min(text_len, cursor + max(64, len(piece) * 4))
+        matched = False
+        piece_norm = _strip_accents(piece).casefold()
+        for start_pos in range(cursor, window_end):
+            # Grow candidate slice until stripped length matches piece_norm
+            if text[start_pos].isspace() and not piece[0].isspace():
+                continue
+            acc = ""
+            end_pos = start_pos
+            while end_pos < text_len and len(acc) < len(piece_norm):
+                ch = text[end_pos]
+                end_pos += 1
+                stripped = _strip_accents(ch).casefold()
+                acc += stripped
+                # Consume any trailing combining marks belonging to this base character
+                while end_pos < text_len and unicodedata.category(text[end_pos]) == "Mn":
+                    end_pos += 1
+            if acc == piece_norm and end_pos > start_pos:
+                offsets.append((start_pos, end_pos))
+                cursor = end_pos
+                matched = True
+                break
+        if not matched:
+            offsets.append((0, 0))
+    return offsets
+
+
+def _encoding_offsets(tokenizer: Any, encoding: Any, text: str, limit: int) -> list[tuple[int, int]]:
+    if hasattr(encoding, "offsets"):
+        return list(encoding.offsets[:limit])
+    tokens = _extract_tokens(tokenizer, encoding, limit)
+    return align_tokens_to_text(text, tokens)
 
 
 def _build_text_feed(session: Any, encoding: Any, max_length: int) -> dict[str, np.ndarray]:
@@ -72,7 +165,7 @@ class ZeroShotNliAdapter(ModelAdapter):
         raw_scores: list[tuple[str, float]] = []
         for label in labels:
             hypothesis = template.format(label)
-            encoding = bundle.tokenizer.encode(text, hypothesis)
+            encoding = _encode_text(bundle.tokenizer, text, hypothesis)
             feed = _build_text_feed(session, encoding, max_len)
             logits = np.asarray(session.run(None, feed)[0])
             if logits.ndim > 1:
@@ -165,7 +258,7 @@ class SequenceClassifierAdapter(ModelAdapter):
         if bundle.tokenizer is None:
             raise ValueError("tokenizer_missing")
         session = bundle.sessions["model"]
-        encoding = bundle.tokenizer.encode(text)
+        encoding = _encode_text(bundle.tokenizer, text)
         feed = _build_text_feed(session, encoding, manifest.preprocessing.max_length)
         logits = np.asarray(session.run(None, feed)[0])
         if logits.ndim > 1:
@@ -173,7 +266,6 @@ class SequenceClassifierAdapter(ModelAdapter):
         probs = softmax(logits.astype(np.float32))
         id2label = resolve_id2label(manifest, bundle.config)
 
-        # Collapse mapped labels cleanly (e.g. 5-level sentiment -> Positive/Negative/Neutral)
         aggregated: dict[str, float] = {}
         label_map = manifest.postprocessing.label_map
         for idx, prob in enumerate(probs):
@@ -275,7 +367,6 @@ def decode_bio_spans(
             prefix, entity_type = "B", raw_tag
 
         if prefix == "B":
-            # Merge WordPiece/BPE subword continuation if touching immediately with same entity
             if current is not None and current["label"] == entity_type and start == current["end"]:
                 current["end"] = end
                 current["scores"].append(float(score))
@@ -314,7 +405,7 @@ class TokenNerAdapter(ModelAdapter):
             raise ValueError("tokenizer_missing")
         session = bundle.sessions["model"]
         max_len = manifest.preprocessing.max_length
-        encoding = bundle.tokenizer.encode(text)
+        encoding = _encode_text(bundle.tokenizer, text)
         feed = _build_text_feed(session, encoding, max_len)
         logits = np.asarray(session.run(None, feed)[0])
         if logits.ndim == 3:
@@ -322,7 +413,7 @@ class TokenNerAdapter(ModelAdapter):
         probs = softmax(logits.astype(np.float32), axis=-1)
         tag_ids = np.argmax(probs, axis=-1).tolist()
         tag_scores = np.max(probs, axis=-1).tolist()
-        offsets = list(encoding.offsets[: len(tag_ids)])
+        offsets = _encoding_offsets(bundle.tokenizer, encoding, text, len(tag_ids))
         id2label = resolve_id2label(manifest, bundle.config)
         decoded = decode_bio_spans(text, offsets, tag_ids, tag_scores, id2label, threshold)
         label_map = manifest.postprocessing.label_map

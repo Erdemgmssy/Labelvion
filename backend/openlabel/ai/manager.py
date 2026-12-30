@@ -19,6 +19,7 @@ from openlabel.ai.manifest import (
     AiTaskType,
     ModelFileSpec,
     ModelManifest,
+    ModelTensorSpec,
     safe_relative_filename,
 )
 from openlabel.ai.runtime import ModelSessionCache
@@ -509,10 +510,10 @@ class ModelManager:
 
             manifest = manifest.model_copy(
                 update={
-                    "tensors": {
-                        "inputs": [item["name"] for item in validation.inputs],
-                        "outputs": [item["name"] for item in validation.outputs],
-                    }
+                    "tensors": ModelTensorSpec(
+                        inputs=[item["name"] for item in validation.inputs],
+                        outputs=[item["name"] for item in validation.outputs],
+                    )
                 }
             )
             manifest_file = ensure_contained(staging_dir, staging_dir / "manifest.json")

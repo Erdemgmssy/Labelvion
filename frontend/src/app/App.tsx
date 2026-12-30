@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { isServiceReady } from '../api/health';
 import { ProjectDetail, ProjectList } from '../features/Projects';
+import { CustomModelDialog } from '../features/ai/CustomModelDialog';
 import { ModelManager } from '../features/ai/ModelManager';
 import { Editor } from '../features/editor/Editor';
 import { TextEditor } from '../features/text/TextEditor';
@@ -127,7 +128,15 @@ export function App() {
         </div>
       </header>
       <main className={(assetId || textId) ? 'workspace editor-workspace' : 'workspace'}>
-        {isModelsRoute ? <ModelManager locale={locale} text={text} />
+        {isModelsRoute ? (
+          <ModelManager
+            locale={locale}
+            text={text}
+            customDialog={({ onClose, onImported }) => (
+              <CustomModelDialog locale={locale} text={text} onClose={onClose} onImported={onImported} />
+            )}
+          />
+        )
           : projectId && assetId ? <Editor key={`${projectId}/${assetId}`} projectId={projectId} assetId={assetId}
           context={context} text={text} locale={locale} navigationGuard={navigationGuard} />
           : projectId && textId ? <TextEditor key={`${projectId}/${textId}`} projectId={projectId} textId={textId}
