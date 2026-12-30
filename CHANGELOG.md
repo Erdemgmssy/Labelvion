@@ -1,8 +1,8 @@
 # Changelog
 
-All notable changes to OpenLabel are documented in this file.
+All notable changes to Labelvion are documented in this file.
 
-## [1.0.0-rc.1] — 2026-12-30
+## [1.0.0] (unreleased) — 2026-12-30
 
 ### Added
 - **Vision Annotation (Stages 1–6):**
@@ -13,12 +13,12 @@ All notable changes to OpenLabel are documented in this file.
   - Deterministic seed-based Train / Validation / optional Test splitting.
   - Advanced Dataset Quality Control: 64-bit DCT pHash near-duplicate detection, cross-split leakage alerts, class imbalance, unused/missing-in-train classes, tiny/overlapping boxes, and inconsistent similar-item labels.
   - Bilingual English & Turkish UI, persistent Light & Dark theme, and status/split/class filtering.
-  - Portable Windows x64 installer, double-click launch/stop scripts (`Install-OpenLabel.cmd`, `OpenLabel.cmd`, `Stop-OpenLabel.cmd`), automatic pre-upgrade backup, PowerShell 5.1 & 7+ compatibility.
+  - Portable Windows x64 installer, double-click launch/stop scripts (`Install-Labelvion.cmd`, `Labelvion.cmd`, `Stop-Labelvion.cmd`), automatic pre-upgrade backup, PowerShell 5.1 & 7+ compatibility.
 - **Text Annotation (Stage 7):**
   - Text Classification, built-in Sentiment Analysis template (`Positive` / `Negative` / `Neutral` with Turkish display labels `Olumlu` / `Olumsuz` / `Nötr`), and Text Span Annotation (NER).
   - UTF-8 TXT (document/line modes) and CSV multi-file drag-and-drop import with preview, deduplication, and LF normalization.
   - Exact canonical 0-based Unicode code-point `[start, end)` span contract across Python and JavaScript (verified with Turkish characters, emojis, ZWJ sequences, combining marks, and newlines).
-  - Formula-injection-safe Text CSV (`csv_text`) and versioned OpenLabel JSON v1.0 (`openlabel_json`) ZIP export.
+  - Formula-injection-safe Text CSV (`csv_text`) and versioned Labelvion JSON v1.0 (`openlabel_json`) ZIP export.
 - **Optional Local AI Auto-Labeling (Stage 8):**
   - Modular ONNX Runtime architecture (`ModelManifest` v1.0, `ModelAdapter` registry, bounded LRU session cache, background job manager, isolated `ai_suggestions` table).
   - Bilingual Model Manager (`#/models`) with 7 verified open-license ready-catalog models (`RT-DETR`, `MobileSAM`, `SAM 2.1`, `MobileNetV3`, `Multilingual MiniLM XNLI`, `mBERT NER`, `Multilingual Sentiment`), consent-gated SHA-256 downloads, cancel/cleanup, enable/disable/default/delete, and offline operation.

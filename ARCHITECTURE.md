@@ -1,17 +1,17 @@
-# OpenLabel teknik mimarisi
+# Labelvion teknik mimarisi
 
 Bu belge onaylanan MVP tasarımını açıklar. İlk dört aşama SQLite şemasını, proje ve sınıf yönetimini, medya içe alımını, iki dilli galeriyi, kutu editörünü, otomatik küme bölmeyi, kalite kontrollerini ve dışa aktarmayı kapsar.
 
 ## Çalışma modeli
 
-OpenLabel modüler bir monolit olarak çalışır. FastAPI API'yi ve üretim modunda derlenmiş React arayüzünü aynı `http://127.0.0.1` adresinden sunar. Geliştirme modunda Vite `/api` çağrılarını yerel FastAPI sürecine yönlendirir. Üretim derlemesini kullanmak için Node.js gerekmez. MVP tek kullanıcı, tek yerel sunucu süreci ve yerel disk hedefler.
+Labelvion modüler bir monolit olarak çalışır. FastAPI API'yi ve üretim modunda derlenmiş React arayüzünü aynı `http://127.0.0.1` adresinden sunar. Geliştirme modunda Vite `/api` çağrılarını yerel FastAPI sürecine yönlendirir. Üretim derlemesini kullanmak için Node.js gerekmez. MVP tek kullanıcı, tek yerel sunucu süreci ve yerel disk hedefler.
 
 Tarayıcı görüntüleri ve çizim araçlarını gösterir. Backend doğrulama, kalıcı kayıt, medya erişimi ve dışa aktarmadan sorumludur. SQLite proje verilerini, dosya sistemi görüntüleri saklar. Kullanıcı ayarları ve arayüz varlıkları yereldir. İlk geliştirici kurulumu için paket indirme gerekebilir. Sürümün çevrim dışı kullanım testi kurulum tamamlandıktan sonra yapılır.
 
 ## Planlanan klasörler
 
 ```text
-OpenLabel/
+Labelvion/
 ├── README.md
 ├── ROADMAP.md
 ├── ARCHITECTURE.md
@@ -41,7 +41,7 @@ OpenLabel/
 └── scripts/                     # Windows geliştirme ve çalıştırma komutları
 ```
 
-API uçları servisleri çağırır. Servisler saf iş kurallarını kullanır ve depolama işlemlerini koordine eder. Dışa aktarıcılar salt okunur veri seti görünümünü alır. Çalışma verisi varsayılan olarak `%LOCALAPPDATA%\OpenLabel\data` altında tutulur. Konum `OPENLABEL_DATA_DIR` ile değiştirilebilir. Burada `openlabel.sqlite3`, `media/`, `thumbnails/` ve geçici dosyalar için `tmp/` bulunur. Türetilmiş küçük önizlemeler yeniden üretilebilir.
+API uçları servisleri çağırır. Servisler saf iş kurallarını kullanır ve depolama işlemlerini koordine eder. Dışa aktarıcılar salt okunur veri seti görünümünü alır. Çalışma verisi varsayılan olarak `%LOCALAPPDATA%\Labelvion\data` altında tutulur. Konum `LABELVION_DATA_DIR` ile değiştirilebilir. Burada `openlabel.sqlite3`, `media/`, `thumbnails/` ve geçici dosyalar için `tmp/` bulunur. Türetilmiş küçük önizlemeler yeniden üretilebilir.
 
 ## Veri modeli ve kayıt
 
@@ -92,7 +92,7 @@ Küme bölmesi, tamamlanmış adayları sürümlü seed ve kalıcı kimlikten he
 
 ## Medya, gizlilik ve hata kurtarma
 
-- Sunucu loopback üzerinde çalışır. `Host`, yazma isteklerinde aynı kaynağı belirten `Origin` ve `X-OpenLabel-Client: web` doğrulanır. Yerel veri klasörüne erişim işletim sistemi kullanıcısının izinlerine tabidir. Proje, sınıf ve medya sorguları proje kimliğiyle sınırlandırılır. API istek hatalarında `{code}` ve çoklu yüklemede dosya başına `{name, asset_id, error}` kullanılır.
+- Sunucu loopback üzerinde çalışır. `Host`, yazma isteklerinde aynı kaynağı belirten `Origin` ve `X-Labelvion-Client: web` doğrulanır. Yerel veri klasörüne erişim işletim sistemi kullanıcısının izinlerine tabidir. Proje, sınıf ve medya sorguları proje kimliğiyle sınırlandırılır. API istek hatalarında `{code}` ve çoklu yüklemede dosya başına `{name, asset_id, error}` kullanılır.
 - Kullanıcı dosya adı görüntüleme için saklanır. Disk yolları uygulamanın ürettiği kimliklerden oluşur. Uzantı, dosya imzası, biçime özel boyut başlığı ve çözümleme sonucu doğrulanır. İlk ayarlanabilir sınırlar dosya başına 20 MiB, görüntü başına 40 megapiksel, istek başına 20 dosya ve 100 MiB toplam gövdedir. Gövde sınırı multipart ayrıştırması öncesindeki okuma sırasında uygulanır. Çözümleme ve küçük önizleme üretimi sınırlı eşzamanlılıkla yürütülür. [OWASP dosya yükleme rehberi](https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html)
 - OpenCV, baytlardan görüntü çözümler. JPEG EXIF yönü bir kez uygulanır ve piksel sonucu EXIF olmadan yeniden kodlanır. PNG saydamlığı korunur. Etiketleyici ve dışa aktarıcı aynı yönetilen görüntüyü kullanır. Kaynak dosyalar kullanıcının seçtiği konumda kalır. Yön ve saydamlık testleri bu davranışı doğrular. [OpenCV görüntü kodlayıcı belgeleri](https://docs.opencv.org/4.x/d4/da8/group__imgcodecs.html)
 - Dosya boyutu ve imza/biçim başlığı denetiminin ardından kaynak baytların SHA-256 özeti proje içinde özdeş dosya tespitinde kullanılır. Her görüntü aynı disk üzerindeki geçici alanda hazırlanır, yönetilen konumuna taşınır ve metadata işlemi tamamlanır. Başarısız kayıt veya eşzamanlı tekrar durumunda yalnız o denemenin oluşturduğu dosyalar temizlenir. Başlangıçta eksik, geçici veya kayıtsız medya logda sayılır ve belirsiz dosyalar saklanır. Kalite raporu eksik dosyaları ve tutarsız etiketleri gösterir. Aktarılacak görüntülerdeki hatalar ZIP’i engeller.
@@ -144,5 +144,5 @@ Aşama 1 paket metadata'sında FastAPI, Pydantic, pytest, React, React DOM, Vite
   - `ai_models`: Kurulu katalog ve özel ONNX model manifestleri, etkin/varsayılan durumu ve disk boyutu.
   - `ai_settings`: Tekil yerel donanım tercihi (`auto|cpu|directml|cuda`) ve bellekteki azami model sayısı (`1..4`, varsayılan `1`).
   - `ai_suggestions`: Tüm görüntü ve metin görevleri için birleşik öneri tablosu (`target_type`, `target_id`, `target_revision`, `model_id`, `model_version`, `suggested_label`, `mapped_label_id`, `confidence`, `payload_json`, `status`). Gerçek etiket tablolarından (`annotations`, `annotation_polygons`, `asset_classifications`, `text_classifications`, `text_spans`) tamamen ayrıdır; onaylanmamış öneriler istatistik, kalite ve dışa aktarmalara sızmaz.
-- **Modüler arka uç (`backend/openlabel/ai/`):** `manifest.py` (`schema_version="1.0"`), `catalog.py` (7 doğrulanmış açık lisanslı, commit ve SHA-256 sabitli model), `runtime.py` (ExecutionProvider çözümleyici, güvenli CPU dönüşü, sınırlı LRU oturum önbelleği), `adapters/` (`ModelAdapter` arayüzü ve `AdapterRegistry`: `rtdetr_det`, `yolo_det`, `image_classifier`, `sam_segment`, `zero_shot_nli`, `sequence_classifier`, `token_ner`), `security.py` (ONNX protobuf denetimi; `.py`/`.pkl`/`.exe`, harici disk tensör yolları ve güvenilmeyen özel operatör alanları engellenir), `manager.py` (onaylı ve SHA-256 doğrulamalı yerel indirme, iptal ve temizlik, özel ONNX doğrulama), `engine.py`, `jobs.py` (arka plan iş havuzu ve iptal) ve `suggestions.py` (`409 suggestion_stale` revizyon korumalı onay/reddetme/düzenleme).
-- **API uçları (`/api/v1/ai/*` ve `/api/v1/projects/{project_id}/ai/*`):** Tüm yazma uçları mevcut `Host`, `Origin` ve `X-OpenLabel-Client: web` korumasına tabidir. Ayrıntılar için [docs/AI_MANIFEST_SCHEMA.md](docs/AI_MANIFEST_SCHEMA.md) ve [docs/AI_ADAPTER_DEVELOPMENT.md](docs/AI_ADAPTER_DEVELOPMENT.md) belgelerine bakın.
+- **Modüler arka uç (`backend/labelvion/ai/`):** `manifest.py` (`schema_version="1.0"`), `catalog.py` (7 doğrulanmış açık lisanslı, commit ve SHA-256 sabitli model), `runtime.py` (ExecutionProvider çözümleyici, güvenli CPU dönüşü, sınırlı LRU oturum önbelleği), `adapters/` (`ModelAdapter` arayüzü ve `AdapterRegistry`: `rtdetr_det`, `yolo_det`, `image_classifier`, `sam_segment`, `zero_shot_nli`, `sequence_classifier`, `token_ner`), `security.py` (ONNX protobuf denetimi; `.py`/`.pkl`/`.exe`, harici disk tensör yolları ve güvenilmeyen özel operatör alanları engellenir), `manager.py` (onaylı ve SHA-256 doğrulamalı yerel indirme, iptal ve temizlik, özel ONNX doğrulama), `engine.py`, `jobs.py` (arka plan iş havuzu ve iptal) ve `suggestions.py` (`409 suggestion_stale` revizyon korumalı onay/reddetme/düzenleme).
+- **API uçları (`/api/v1/ai/*` ve `/api/v1/projects/{project_id}/ai/*`):** Tüm yazma uçları mevcut `Host`, `Origin` ve `X-Labelvion-Client: web` korumasına tabidir. Ayrıntılar için [docs/AI_MANIFEST_SCHEMA.md](docs/AI_MANIFEST_SCHEMA.md) ve [docs/AI_ADAPTER_DEVELOPMENT.md](docs/AI_ADAPTER_DEVELOPMENT.md) belgelerine bakın.

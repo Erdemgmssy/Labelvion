@@ -1,25 +1,25 @@
-# OpenLabel Türkçe Kullanım ve Kurulum Kılavuzu
+# Labelvion Türkçe Kullanım ve Kurulum Kılavuzu
 
-OpenLabel, Windows’ta tamamen yerel ve çevrim dışı çalışan, ücretsiz ve MIT lisanslı bir veri seti etiketleme platformudur. Ücretli API, bulut hesabı, telemetri, Docker veya WSL gerektirmez.
+Labelvion, Windows’ta tamamen yerel ve çevrim dışı çalışan, ücretsiz ve MIT lisanslı bir veri seti etiketleme platformudur. Ücretli API, bulut hesabı, telemetri, Docker veya WSL gerektirmez.
 
 ## 1. Kolay Kurulum ve Çift Tıklayarak Başlatma (Windows x64)
 
-OpenLabel, Windows ile birlikte gelen **Windows PowerShell 5.1** ve **PowerShell 7+** sürümlerinin her ikisiyle uyumludur. Sistem genelindeki PowerShell yürütme ilkesini değiştirmez.
+Labelvion, Windows ile birlikte gelen **Windows PowerShell 5.1** ve **PowerShell 7+** sürümlerinin her ikisiyle uyumludur. Sistem genelindeki PowerShell yürütme ilkesini değiştirmez.
 
 ### Kurulum ve Sürüm Yükseltme
 
-1. Dağıtım paketini bir klasöre aç (veya derlenmiş kaynak klasöründe çalıştır) ve **`Install-OpenLabel.cmd`** dosyasına çift tıkla.
-   - Uygulama `%LOCALAPPDATA%\OpenLabel\app` klasörüne kurulur.
+1. Dağıtım paketini bir klasöre aç (veya derlenmiş kaynak klasöründe çalıştır) ve **`Install-Labelvion.cmd`** dosyasına çift tıkla.
+   - Uygulama `%LOCALAPPDATA%\Labelvion\app` klasörüne kurulur.
    - Proje içi Python 3.13.17 ve WAL-reset düzeltmeli SQLite 3.55.0 (`sqlite3.dll`) doğrulanarak hazırlanır.
-   - Mevcut kullanıcı verileri (`%LOCALAPPDATA%\OpenLabel\data`) **korunur**.
-   - Var olan bir sürüm yükseltilirken mevcut veritabanı otomatik olarak `%LOCALAPPDATA%\OpenLabel\backups\pre-upgrade-<tarih>` altına yedeklenir.
+   - Mevcut kullanıcı verileri (`%LOCALAPPDATA%\Labelvion\data`) **korunur**.
+   - Var olan bir sürüm yükseltilirken mevcut veritabanı otomatik olarak `%LOCALAPPDATA%\Labelvion\backups\pre-upgrade-<tarih>` altına yedeklenir.
    - Başlat Menüsü kısayolu oluşturmak için PowerShell’de `.\scripts\install-windows.ps1 -CreateShortcut` çalıştırabilirsin.
 2. Kurulum tamamlandıktan sonra internet bağlantısı gerekmez.
 
 ### Başlatma ve Durdurma
 
-- **Başlatmak için:** **`OpenLabel.cmd`** dosyasına çift tıkla. Yerel servis başlar ve tarayıcıda `http://127.0.0.1:8000` otomatik açılır. Uygulama zaten çalışıyorsa tarayıcı doğrudan mevcut oturuma yönlendirilir.
-- **Durdurmak için:** **`Stop-OpenLabel.cmd`** dosyasına çift tıkla. Backend kontrollü kapanma sinyaliyle güvenle durdurulur.
+- **Başlatmak için:** **`Labelvion.cmd`** dosyasına çift tıkla. Yerel servis başlar ve tarayıcıda `http://127.0.0.1:8000` otomatik açılır. Uygulama zaten çalışıyorsa tarayıcı doğrudan mevcut oturuma yönlendirilir.
+- **Durdurmak için:** **`Stop-Labelvion.cmd`** dosyasına çift tıkla. Backend kontrollü kapanma sinyaliyle güvenle durdurulur.
 
 ## 2. Temel İş Akışları
 
@@ -74,7 +74,7 @@ OpenLabel, Windows ile birlikte gelen **Windows PowerShell 5.1** ve **PowerShell
 
 - **Nesne tespiti / segmentasyon projeleri:** YOLO Detection, COCO Detection, YOLO Segmentation, COCO Segmentation.
 - **Görüntü sınıflandırma projeleri:** ImageFolder / YOLO Classify (`folder_cls`) ve Sınıflandırma CSV + Görüntüler (`csv_cls`).
-- **Metin projeleri:** Formül enjeksiyonuna karşı korumalı **Metin CSV (`csv_text`)** (`=`, `+`, `-`, `@`, `\t`, `\r` ile başlayan hücreler `'` önekiyle güvenli yazılır) ve sürümlendirilmiş **OpenLabel JSON v1.0 (`openlabel_json`)** (`schema_version: "1.0"`, `offset_unit: "unicode_code_point"`, `line_endings: "lf"`).
+- **Metin projeleri:** Formül enjeksiyonuna karşı korumalı **Metin CSV (`csv_text`)** (`=`, `+`, `-`, `@`, `\t`, `\r` ile başlayan hücreler `'` önekiyle güvenli yazılır) ve sürümlendirilmiş **Labelvion JSON v1.0 (`openlabel_json`)** (`schema_version: "1.0"`, `offset_unit: "unicode_code_point"`, `line_endings: "lf"`).
 - Dışa aktarma ön izlemesi dahil edilen/dışarıda kalan görüntüleri ve kalite bulgularını gösterir; veri değişirse yeni ön izleme istenir.
 
 ### Tema ve Dil
@@ -90,4 +90,4 @@ OpenLabel, Windows ile birlikte gelen **Windows PowerShell 5.1** ve **PowerShell
 
 ## 3. Yedekleme ve Geri Yükleme
 
-Kullanıcı verileri varsayılan olarak `%LOCALAPPDATA%\OpenLabel\data` konumundadır (`OPENLABEL_DATA_DIR` ile değiştirilebilir). Yedek almadan önce `Stop-OpenLabel.cmd` veya `.\scripts\stop.ps1` ile servisi durdur ve tüm veri klasörünü (`openlabel.sqlite3`, `-wal`/`-shm` dosyaları, `media/`, `thumbnails/`) birlikte kopyala. Ayrıntılı komutlar [MVP_RELEASE.md](../MVP_RELEASE.md) belgesindedir.
+Kullanıcı verileri varsayılan olarak `%LOCALAPPDATA%\Labelvion\data` konumundadır (`LABELVION_DATA_DIR` ile değiştirilebilir). Yedek almadan önce `Stop-Labelvion.cmd` veya `.\scripts\stop.ps1` ile servisi durdur ve tüm veri klasörünü (`openlabel.sqlite3`, `-wal`/`-shm` dosyaları, `media/`, `thumbnails/`) birlikte kopyala. Ayrıntılı komutlar [MVP_RELEASE.md](../MVP_RELEASE.md) belgesindedir.

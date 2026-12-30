@@ -1,5 +1,5 @@
 name: Bug Report
-description: Report a bug or unexpected behavior in OpenLabel
+description: Report a bug or unexpected behavior in Labelvion
 labels: ["bug"]
 body:
   - type: markdown
@@ -30,6 +30,8 @@ body:
       options:
         - Object detection / Polygon segmentation
         - Image classification
+        - Text classification / span annotation
+        - Model Manager / local inference
         - Dataset import / export
         - Windows installer / startup scripts
         - Other

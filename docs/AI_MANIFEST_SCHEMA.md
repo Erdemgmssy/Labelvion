@@ -1,6 +1,6 @@
-# OpenLabel AI Model Manifest Schema (`1.0`)
+# Labelvion AI Model Manifest Schema (`1.0`)
 
-Every model in OpenLabel (both ready-catalog entries and user-imported custom ONNX models) is described by a versioned JSON manifest validated by `backend/openlabel/ai/manifest.py`.
+Every model in Labelvion (both ready-catalog entries and user-imported custom ONNX models) is described by a versioned JSON manifest validated by `backend/labelvion/ai/manifest.py`.
 
 ## Top-Level Fields
 

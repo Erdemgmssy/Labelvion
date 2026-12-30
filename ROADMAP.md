@@ -1,4 +1,6 @@
-# OpenLabel geliştirme yol haritası
+# Labelvion geliştirme yol haritası
+
+Aşama 0–8 tamamlandı. Eski denetim kayıtlarında proje OpenLabel adıyla geçer. Labelvion v1.0.0 için yerel yayın hazırlığı, ayrı temiz Windows kabulü ve proje sahibi onayı ayrı kaydedilir.
 
 İlk sürümün hedefi, Windows'ta çalışan bir geliştiricinin yerel JPG/PNG koleksiyonunu kutularla etiketleyip denetlenebilir bir YOLO veya COCO nesne tespiti veri setine dönüştürmesidir. Aşama 1–8 (8.1–8.8 dâhil tüm ana aşamalar) tamamlandı. [PROJECT_STATUS.md](PROJECT_STATUS.md)
 
@@ -6,7 +8,7 @@
 
 Karşılaştırma, projelerin depoları ve belgeleri üzerinden yapıldı. Kurulum süresi veya etiketleme hızı ölçülmedi.
 
-| Araç ve lisans | Güçlü yönü | OpenLabel için çıkarım |
+| Araç ve lisans | Güçlü yönü | Labelvion için çıkarım |
 | --- | --- | --- |
 | CVAT Community · MIT | Kutular, polygon, görüntü ve video iş akışları, kalite incelemesi ve geniş format desteği. Belgelenen Windows kurulumu Docker tabanlı. | Tek kullanıcının ihtiyaç duyduğu kalite kontrollerini aynı yerel süreçte sun. Ayrı sunucular ve ekip iş akışları gerektirmeyen bir Windows kurulumu hedefle. [Depo lisansı](https://github.com/cvat-ai/cvat/blob/develop/LICENSE), [kurulum](https://docs.cvat.ai/docs/administration/community/basics/installation/), [formatlar](https://docs.cvat.ai/docs/dataset_management/formats/) |
 | Label Studio Community · Apache-2.0 | Yerel kurulabilen çok modlu araç. Görüntü ve metin görevleri, duygu analizi şablonu ve göreve göre JSON, CSV, YOLO ve COCO çıktıları. | İlk sürümde hazır nesne tespiti ekranıyla doğrudan başla. Yeni görev türleri eklendiğinde her biri için hazır bir iş akışı sun. [Proje deposu](https://github.com/HumanSignal/label-studio), [kurulum](https://labelstud.io/guide/install.html), [dışa aktarma](https://labelstud.io/guide/export.html), [duygu analizi şablonu](https://labelstud.io/templates/sentiment_analysis.html) |
@@ -30,7 +32,7 @@ Karşılaştırma, projelerin depoları ve belgeleri üzerinden yapıldı. Kurul
 | Dışa aktarma | YOLO Detection ve COCO Detection ZIP arşivi. | Aynı sentetik veri setinden üretilen iki formatta görüntüler, negatif örnekler ve kutular beklenen kümelere gider. Koordinatlar ve sınıf eşlemesi format kontrolünü geçer. |
 | Windows ve çevrim dışı çalışma | Yerel adres, Türkçe/İngilizce arayüz, açık tema ve yerel saklama. | 6.6’da ayrı temiz Windows’ta kurulum sonrası sistem ağı kapalıyken proje oluşturma, içe alım, çizim, yeniden başlatma ve dışa aktarma tamamlanır. Dil değiştirildiğinde kullanıcı etiket adları korunur. |
 
-Sonraki sürümlere polygon segmentasyonu, görüntü sınıflandırma, metin etiketleme, duygu analizi, yerel otomatik etiketleme, YOLO/COCO içe alımı, gelişmiş kalite kontrolleri, CSV ve OpenLabel JSON, koyu tema ve kolay Windows kurulum paketi ayrıldı. Çok kullanıcılı çalışma ve bulut senkronizasyonu mevcut yol haritasının kapsamı dışındadır.
+Sonraki sürümlere polygon segmentasyonu, görüntü sınıflandırma, metin etiketleme, duygu analizi, yerel otomatik etiketleme, YOLO/COCO içe alımı, gelişmiş kalite kontrolleri, CSV ve Labelvion JSON, koyu tema ve kolay Windows kurulum paketi ayrıldı. Çok kullanıcılı çalışma ve bulut senkronizasyonu mevcut yol haritasının kapsamı dışındadır.
 
 ## Uygulama sırası
 
@@ -53,7 +55,7 @@ Sonraki sürümlere polygon segmentasyonu, görüntü sınıflandırma, metin et
 | 7.3 · Metin sınıflandırma | Metin sınıflandırma editörü, sınıf atama, önceki/sonraki gezinme, klavye kısayolları, durum/küme/sınıf filtresi, revizyonlu otomatik kayıt, Undo/Redo, taslak kurtarma ve istatistikler. | Revizyon çakışması (`409`), taslak kurtarma, ilerleme ve sınıf dağılımı iki dilde çalışır. |
 | 7.4 · Metin parçası etiketleme | Metin içinden kelime/ifade seçerek sınıf renkli span etiketleme, oluşturma/düzenleme/silme, Python–JavaScript Unicode kod noktası konum uyumu ve aralık sözleşmesi belgesi. | Türkçe karakter, emoji, birleşik Unicode ve çok satırlı metinlerde aralık konumları Python ve tarayıcıda bire bir eşleşir. |
 | 7.5 · Duygu analizi | Hazır duygu analizi proje şablonu (`Positive`, `Negative`, `Neutral`; Türkçe arayüzde `Olumlu`, `Olumsuz`, `Nötr`), sınıf özelleştirme, ilerleme, sınıf dağılımı ve kalite kontrolleri (yapay zekâ modeli olmadan). | Şablon projesi varsayılan sınıflarla açılır; özelleştirme, istatistikler ve kalite uyarıları çalışır. |
-| 7.6 · Metin dışa aktarma | Metin projeleri için formül enjeksiyonuna karşı güvenli CSV ve sürümlendirilmiş OpenLabel JSON (`v1.0`) dışa aktarımı, ön izleme ve doğrulama; mevcut görüntü dışa aktarma uyumu. | Formül enjeksiyonu karşı örnekleri güvenli çıkar; metinler, sınıflar, aralıklar ve kümeler korunur. |
+| 7.6 · Metin dışa aktarma | Metin projeleri için formül enjeksiyonuna karşı güvenli CSV ve sürümlendirilmiş Labelvion JSON (`v1.0`) dışa aktarımı, ön izleme ve doğrulama; mevcut görüntü dışa aktarma uyumu. | Formül enjeksiyonu karşı örnekleri güvenli çıkar; metinler, sınıflar, aralıklar ve kümeler korunur. |
 | 7.7 · Test ve dokümantasyon | Backend/frontend birim ve göç testleri, tüm regresyonlar, gerçek Chrome TR/EN ve açık/koyu tema doğrulaması, `.run/stage7-review/` ekran görüntüleri ve belgelerin güncellenmesi. | Tüm testler, `tsc`, Vite derlemesi, `pip check` ve Chrome kontrolleri geçer; tüm plan/kullanım belgeleri tutarlı olur. |
 | 8.1 · Modüler yapay zekâ mimarisi | ONNX Runtime öncelikli modüler mimari, 7 doğrulanmış ticari-uyumlu model kataloğu, `ModelAdapter` kayıt defteri, `006_ai_models_and_suggestions.sql` (`user_version=6`) ve sürümlü manifest şeması (`1.0`). | Katalog lisansları/SHA-256’ları doğrulanır, v5→v6 göçü mevcut verileri korur, adaptörler çekirdek kod değişmeden genişletilebilir. |
 | 8.2 · Model Manager ve katalog | İki dilli Model Yöneticisi (`#/models`), açık onaylı ve iptal edilebilir SHA-256 indirme, etkinleştirme/devre dışı bırakma/varsayılan/silme ve çevrimdışı katalog görünümü. | Onaysız indirme reddedilir, bozuk SHA-256 ve iptal edilen indirmeler temizlenir, katalog internetsiz görüntülenir. |

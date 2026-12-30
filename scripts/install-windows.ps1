@@ -76,6 +76,7 @@ $updateFiles = @(
     'LICENSE',
     'THIRD_PARTY_NOTICES.md',
     'README.md',
+    'README.tr.md',
     'SECURITY.md',
     'CHANGELOG.md',
     'docs\USAGE.tr.md',

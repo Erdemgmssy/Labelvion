@@ -44,6 +44,7 @@ foreach ($file in @(
     'LICENSE',
     'THIRD_PARTY_NOTICES.md',
     'README.md',
+    'README.tr.md',
     'CONTRIBUTING.md',
     'SECURITY.md',
     'CHANGELOG.md',

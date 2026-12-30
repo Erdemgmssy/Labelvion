@@ -1,11 +1,11 @@
-# OpenLabel Yapay Zekâ Destekli Otomatik Etiketleme Kılavuzu
+# Labelvion Yapay Zekâ Destekli Otomatik Etiketleme Kılavuzu
 
-OpenLabel, isteğe bağlı, modüler ve tamamen yerel çalışan ONNX Runtime tabanlı bir yapay zekâ otomatik etiketleme altyapısı sunar.
+Labelvion, isteğe bağlı, modüler ve tamamen yerel çalışan ONNX Runtime tabanlı bir yapay zekâ otomatik etiketleme altyapısı sunar.
 
-- **İsteğe bağlıdır:** ONNX Runtime veya herhangi bir model kurulu olmasa bile OpenLabel'ın tüm görüntü ve metin etiketleme özellikleri normal şekilde çalışır.
+- **İsteğe bağlıdır:** ONNX Runtime veya herhangi bir model kurulu olmasa bile Labelvion'ın tüm görüntü ve metin etiketleme özellikleri normal şekilde çalışır.
 - **Yerel ve gizlidir:** Görüntüler, metinler, etiketler veya kullanım verileri hiçbir harici sunucuya gönderilmez; API anahtarı, abonelik veya bulut hesabı gerekmez.
 - **Onaylı indirme:** Modeller uygulama kurulurken kendiliğinden indirilmez ve ana kurulum paketine gömülmez. Her indirmeden önce boyut, lisans ve kaynak gösterilir, açık kullanıcı onayı alınır ve tüm dosyalar SHA-256 ile doğrulanır.
-- **İndirme sonrası çevrimdışı:** Modeller yerel model dizinine (`%LOCALAPPDATA%\OpenLabel\models` veya `OPENLABEL_MODELS_DIR`) indirildikten sonra internet olmadan çalışır.
+- **İndirme sonrası çevrimdışı:** Modeller yerel model dizinine (`%LOCALAPPDATA%\Labelvion\models` veya `LABELVION_MODELS_DIR`) indirildikten sonra internet olmadan çalışır.
 
 ---
 
@@ -75,7 +75,7 @@ Hazır katalogdaki tüm modellerin ticari kullanıma izin veren açık lisanslar
 1. İsteğe bağlı olarak sürümlü JSON manifest (`schema_version: "1.0"`) yükleyin ([AI_MANIFEST_SCHEMA.md](AI_MANIFEST_SCHEMA.md)).
 2. Model kimliği, adı, sürümü, görev türü, uyumlu adaptör, sınıf isimleri, giriş boyutları, güven eşiği ve lisans bilgilerini girin.
 3. Kendi kendine yeten `.onnx` dosyasını (metin modelleri için ayrıca `tokenizer.json` ve isteğe bağlı `config.json`) seçin.
-4. **Doğrula ve içe aktar** düğmesine tıklayın. OpenLabel, `.py`/`.pkl`/`.exe` dosyalarını, özel güvenilmeyen operatör alanlarını ve harici disk tensör başvurularını engeller; kontrollü test çıkarımı geçmeden modeli kaydetmez.
+4. **Doğrula ve içe aktar** düğmesine tıklayın. Labelvion, `.py`/`.pkl`/`.exe` dosyalarını, özel güvenilmeyen operatör alanlarını ve harici disk tensör başvurularını engeller; kontrollü test çıkarımı geçmeden modeli kaydetmez.
 
 ---
 
@@ -84,7 +84,7 @@ Hazır katalogdaki tüm modellerin ticari kullanıma izin veren açık lisanslar
 - **Tekli ve toplu çıkarım:** Görüntü Editörü, Metin Editörü, Galeri ve Metin Listesi ekranlarında desteklenir.
 - **Görsel ayrım:** Bekleyen öneriler kesikli çizgi ve güven skoru rozetiyle manuel etiketlerden açıkça ayrılır.
 - **İnsan onayı zorunluluğu:**
-  - Onaylanmamış öneriler **asla** kalıcı etiket olmaz ve **asla** dışa aktarılan veri setlerine (YOLO, COCO, CSV, OpenLabel JSON) girmez.
+  - Onaylanmamış öneriler **asla** kalıcı etiket olmaz ve **asla** dışa aktarılan veri setlerine (YOLO, COCO, CSV, Labelvion JSON) girmez.
   - Bir öneriyi onaylamak mevcut manuel kutu, polygon veya metin aralıklarını silmez.
   - Öğe öneri üretildikten sonra değiştirilmişse eski revizyona ait önerilerin uygulanması `409 suggestion_stale` ile engellenir.
 

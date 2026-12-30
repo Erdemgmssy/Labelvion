@@ -1,11 +1,11 @@
-# OpenLabel AI Adapter Development & Extensibility Guide
+# Labelvion AI Adapter Development & Extensibility Guide
 
-OpenLabel's AI subsystem (`backend/openlabel/ai/`) is intentionally modular so new models and model architectures can be added without rewriting editors, database schemas, or exporters.
+Labelvion's AI subsystem (`backend/labelvion/ai/`) is intentionally modular so new models and model architectures can be added without rewriting editors, database schemas, or exporters.
 
 ## Three Supported Ways to Add Models
 
-1. **Ready Model Catalog Update (OpenLabel Maintainers)**  
-   Add a verified, commercially-permissive ONNX entry to `READY_CATALOG` in `backend/openlabel/ai/catalog.py` with:
+1. **Ready Model Catalog Update (Labelvion Maintainers)**
+   Add a verified, commercially-permissive ONNX entry to `READY_CATALOG` in `backend/labelvion/ai/catalog.py` with:
    - Pinned Hugging Face commit SHA (`revision`)
    - Exact byte sizes and SHA-256 checksums for every file
    - Verified code license and weight license (`commercial_use=True`)
@@ -20,12 +20,12 @@ OpenLabel's AI subsystem (`backend/openlabel/ai/`) is intentionally modular so n
 
 ## Implementing a New `ModelAdapter`
 
-1. Create or extend a module under `backend/openlabel/ai/adapters/`:
+1. Create or extend a module under `backend/labelvion/ai/adapters/`:
 
 ```python
-from openlabel.ai.adapters.base import AdapterValidationResult, ModelAdapter, PredictionItem, inspect_sessions
-from openlabel.ai.manifest import ModelManifest
-from openlabel.ai.runtime import LoadedModelBundle
+from labelvion.ai.adapters.base import AdapterValidationResult, ModelAdapter, PredictionItem, inspect_sessions
+from labelvion.ai.manifest import ModelManifest
+from labelvion.ai.runtime import LoadedModelBundle
 
 
 class MyNewDetectorAdapter(ModelAdapter):
@@ -48,7 +48,7 @@ class MyNewDetectorAdapter(ModelAdapter):
         return AdapterValidationResult(valid=True, inputs=inputs, outputs=outputs, provider=bundle.provider)
 ```
 
-2. Register the adapter in `build_default_registry()` inside `backend/openlabel/ai/adapters/__init__.py`:
+2. Register the adapter in `build_default_registry()` inside `backend/labelvion/ai/adapters/__init__.py`:
 
 ```python
 registry.register(MyNewDetectorAdapter())
@@ -61,6 +61,6 @@ registry.register(MyNewDetectorAdapter())
 
 ## Security Boundaries
 
-- **No user-uploaded executable plugins:** OpenLabel never loads arbitrary Python code, `.pkl`/pickle files, native binaries, or custom ONNX operator domains from user imports.
-- **No external tensor reads in custom uploads:** Custom `.onnx` models referencing external disk paths (`data_location == EXTERNAL`) are rejected by `backend/openlabel/ai/security.py`.
+- **No user-uploaded executable plugins:** Labelvion never loads arbitrary Python code, `.pkl`/pickle files, native binaries, or custom ONNX operator domains from user imports.
+- **No external tensor reads in custom uploads:** Custom `.onnx` models referencing external disk paths (`data_location == EXTERNAL`) are rejected by `backend/labelvion/ai/security.py`.
 - **No automatic writes to annotations:** Adapters return `PredictionItem` objects only. They are stored in `ai_suggestions` and require explicit user approval before modifying real labels.

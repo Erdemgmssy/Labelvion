@@ -1,11 +1,11 @@
-# OpenLabel AI Auto-Labeling Guide
+# Labelvion AI Auto-Labeling Guide
 
-OpenLabel includes an optional, modular, 100% local ONNX Runtime AI auto-labeling subsystem.
+Labelvion includes an optional, modular, 100% local ONNX Runtime AI auto-labeling subsystem.
 
-- **Optional:** OpenLabel starts and operates normally for all image and text labeling tasks even when ONNX Runtime or AI models are not installed.
+- **Optional:** Labelvion starts and operates normally for all image and text labeling tasks even when ONNX Runtime or AI models are not installed.
 - **Private & Local:** No images, texts, labels, or telemetry are ever sent to external APIs or cloud services.
 - **Consent-gated Downloads:** Models are never downloaded automatically at installation time or bundled inside the app package. Every download displays size, license, and source upfront, requires explicit user confirmation, and verifies SHA-256 checksums before activation.
-- **Offline After Download:** Once downloaded into the local models directory (`%LOCALAPPDATA%\OpenLabel\models` or `OPENLABEL_MODELS_DIR`), models run completely offline.
+- **Offline After Download:** Once downloaded into the local models directory (`%LOCALAPPDATA%\Labelvion\models` or `LABELVION_MODELS_DIR`), models run completely offline.
 
 ---
 
@@ -24,7 +24,7 @@ CPU execution (`CPUExecutionProvider`) is always supported and acts as the autom
 - **Windows DirectML (AMD / Intel / NVIDIA GPUs):** `onnxruntime-directml==1.24.4` (MIT)
 - **NVIDIA CUDA (requires CUDA + cuDNN runtime):** `onnxruntime-gpu==1.32.0` (MIT)
 
-In **AI Models → Local hardware & runtime**, choose `Auto`, `CPU only`, `DirectML`, or `CUDA`. If a requested GPU provider is unavailable, OpenLabel safely falls back to CPU and reports it in the UI.
+In **AI Models → Local hardware & runtime**, choose `Auto`, `CPU only`, `DirectML`, or `CUDA`. If a requested GPU provider is unavailable, Labelvion safely falls back to CPU and reports it in the UI.
 
 ---
 
@@ -75,7 +75,7 @@ Click **+ Add custom ONNX model** in **AI Models**:
 1. Optionally load a versioned JSON manifest (`schema_version: "1.0"`, see [AI_MANIFEST_SCHEMA.md](AI_MANIFEST_SCHEMA.md)).
 2. Specify model ID, name, version, task type, compatible adapter (`rtdetr_det`, `yolo_det`, `image_classifier`, `sam_segment`, `zero_shot_nli`, `sequence_classifier`, `token_ner`), class names, input dimensions, threshold, and license.
 3. Select a self-contained `.onnx` file (plus `tokenizer.json` for text adapters and optional `config.json`).
-4. Click **Validate & import**. OpenLabel inspects the ONNX protobuf structure, rejects pickle/Python/executable files, blocks custom untrusted operator domains and external disk tensor paths, and executes a controlled synthetic test inference before activating the model.
+4. Click **Validate & import**. Labelvion inspects the ONNX protobuf structure, rejects pickle/Python/executable files, blocks custom untrusted operator domains and external disk tensor paths, and executes a controlled synthetic test inference before activating the model.
 
 ---
 
@@ -84,7 +84,7 @@ Click **+ Add custom ONNX model** in **AI Models**:
 - **Single-item & Batch:** Run AI suggestions directly inside the Image Editor, Text Editor, Image Gallery, or Text List.
 - **Visual separation:** Pending suggestions appear with dashed outlines/highlights and confidence badges, separate from manual annotations.
 - **Strict human-in-the-loop safety:**
-  - Unapproved suggestions **never** become saved annotations and **never** enter exported datasets (YOLO, COCO, CSV, OpenLabel JSON).
+  - Unapproved suggestions **never** become saved annotations and **never** enter exported datasets (YOLO, COCO, CSV, Labelvion JSON).
   - Approving a suggestion never overwrites existing manual boxes, polygons, or spans.
   - Suggestions track the item's revision (`target_revision`); if the item was manually modified afterward, applying stale suggestions is blocked (`409 suggestion_stale`) until regenerated.
   - Every suggestion supports class remapping, inline coordinate/offset editing, confidence filtering, individual approve/reject, and bulk approve/reject.
