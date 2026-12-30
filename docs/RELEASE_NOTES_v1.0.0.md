@@ -11,7 +11,12 @@ Labelvion is a free, MIT-licensed, offline-first dataset annotation platform bui
   - Modular ONNX Runtime architecture with a bilingual Model Manager (`#/models`), 7 verified open-license ready-catalog models (`RT-DETR`, `MobileSAM`, `SAM 2.1`, `MobileNetV3`, `Multilingual MiniLM XNLI`, `mBERT NER`, `Multilingual Sentiment`), consent-gated SHA-256 downloads, and custom ONNX import with security validation.
   - Human-in-the-loop suggestion review: unapproved suggestions stay isolated from saved annotations and exports until explicitly approved, and stale-revision suggestions are blocked (`409 suggestion_stale`).
   - Mandatory CPU support plus optional Windows DirectML GPU acceleration (verified up to 32× faster on RT-DETR and 7.4× faster on MobileSAM on an NVIDIA GeForce RTX 4050 Laptop GPU) with automatic safe fallback to CPU.
-- **Bilingual & Accessible UI:** Full Turkish and English localization, persistent Light and Dark themes, keyboard shortcuts, and double-click Windows install/start/stop scripts compatible with Windows PowerShell 5.1 and PowerShell 7+.
+- **Bilingual & Accessible UI:** Full Turkish and English localization, persistent Light and Dark themes, keyboard shortcuts, and double-click Windows install/start/stop/`Install-AI-Runtime.cmd` scripts (with Desktop/Start Menu shortcuts and automatic launcher delegation to the installed app) compatible with Windows PowerShell 5.1 and PowerShell 7+.
+
+## Windows Package Checksum
+
+- **File:** `Labelvion-windows-x64.zip` (`919,632` bytes, `85` files)
+- **SHA-256:** `A99B2A68EACD6A2F44C351B86CD9AA1E84D9BB219DE795E9468F6D4822855ECA`
 
 ## Known Limitations
 

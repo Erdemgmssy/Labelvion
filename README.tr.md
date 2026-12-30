@@ -51,8 +51,9 @@ Windows 10/11 x64, güncel bir tarayıcı ve Windows PowerShell 5.1 veya PowerSh
 ### Windows paketinden
 
 1. Elinde `Labelvion-windows-x64.zip` varsa dosyaları bir klasöre çıkar.
-2. `Install-Labelvion.cmd` dosyasını çalıştır ve betiğin gösterdiği kurulum dizinini not et.
-3. O dizinden `Labelvion.cmd` dosyasını aç. Uygulama `http://127.0.0.1:8000` adresinde açılır. Uygulamayı durdurmak için `Stop-Labelvion.cmd` kullan.
+2. `Install-Labelvion.cmd` dosyasını çalıştır ve betiğin gösterdiği kurulum dizinini not et. Kurucu Başlat menüsü ve masaüstü kısayolu oluşturur.
+3. Masaüstü/Başlat menüsü kısayolundan veya `Labelvion.cmd` dosyasından başlat (çıkartılan klasördeki `Labelvion.cmd` de kurulu uygulamayı otomatik yönlendirir). Uygulama `http://127.0.0.1:8000` adresinde açılır. Uygulamayı durdurmak için `Stop-Labelvion.cmd` kullan.
+4. *(İsteğe bağlı — yerel yapay zekâ çıkarımı için)* `Install-AI-Runtime.cmd` dosyasına çift tıklayıp onaylayarak ONNX Runtime CPU paketini kurabilirsin. Temel görüntü ve metin etiketleme bu adım olmadan da çalışır.
 
 ### Kaynaktan
 

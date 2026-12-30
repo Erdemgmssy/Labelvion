@@ -53,8 +53,9 @@ Import JPG/PNG and YOLO/COCO detection ZIPs. Review annotation progress, related
 ### From a Windows package
 
 1. Extract `Labelvion-windows-x64.zip` if you have a copy of the package.
-2. Run `Install-Labelvion.cmd` and note the installation directory printed by the installer.
-3. From that directory, open `Labelvion.cmd`. The app opens at `http://127.0.0.1:8000`. Use `Stop-Labelvion.cmd` to stop it.
+2. Run `Install-Labelvion.cmd` and note the installation directory printed by the installer. The installer creates Start Menu and Desktop shortcuts.
+3. Launch Labelvion from the Desktop/Start Menu shortcut or `Labelvion.cmd` (running `Labelvion.cmd` from the extracted folder also launches the installed app automatically). The app opens at `http://127.0.0.1:8000`. Use `Stop-Labelvion.cmd` to stop it.
+4. *(Optional, for local AI inference)* Double-click `Install-AI-Runtime.cmd` and confirm when prompted to install ONNX Runtime CPU into the app environment. Core image and text labeling work without this step.
 
 ### From a source checkout
 

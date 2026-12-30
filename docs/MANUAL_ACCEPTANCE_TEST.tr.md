@@ -17,10 +17,7 @@ Bu kısa kılavuz, Labelvion’ı daha önce geliştirme ortamı kurulmamış te
 2. ZIP dosyasını Türkçe karakter ve boşluk içeren bir klasöre açın (örnek: `Masaüstü\Labelvion Testi`).
 3. **`Install-Labelvion.cmd`** dosyasına çift tıklayın.
    - Beklenen: Yönetici izni istemeden `%LOCALAPPDATA%\Labelvion\app` altına kurulur, yerel Python 3.13 + SQLite 3.55 hazırlanır, kırmızı hata görünmez.
-4. İsteğe bağlı yerel yapay zekâ çalışma zamanını da denemek isterseniz (internet açıkken):
-   ```powershell
-   & "$env:LOCALAPPDATA\Labelvion\app\.venv\Scripts\python.exe" -m pip install --only-binary=:all: -r "$env:LOCALAPPDATA\Labelvion\app\backend\requirements\ai-windows-x64.txt"
-   ```
+4. İsteğe bağlı yerel yapay zekâ çalışma zamanını kurmak için **`Install-AI-Runtime.cmd`** dosyasına çift tıklayıp onay verin (internet açıkken; terminal komutu gerektirmez). Temel etiketleme bu adım olmadan da çalışır.
 
 ## Adım 2 — İnterneti Kapatın (Çevrimdışı Test)
 
