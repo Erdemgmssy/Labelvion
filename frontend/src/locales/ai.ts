@@ -115,8 +115,8 @@ const en = {
   aiStaleWarning: 'Item changed since suggestions were generated. Regenerate to apply safely.',
   aiLatencyInfo: (ms: number, device: string) => `${ms} ms · ${device.toUpperCase()}`,
   errors: {
-    ai_runtime_unavailable: 'ONNX Runtime is not installed in this Python environment.',
-    tokenizers_unavailable: 'The tokenizers package is not installed in this Python environment.',
+    ai_runtime_unavailable: 'ONNX Runtime is not installed in this Python environment. Double-click Install-AI-Runtime.cmd in the Labelvion folder (with your consent and internet) to enable local AI inference.',
+    tokenizers_unavailable: 'The tokenizers package is not installed in this Python environment. Double-click Install-AI-Runtime.cmd to install the optional AI runtime.',
     download_confirmation_required: 'Explicit user confirmation is required before downloading models.',
     model_download_network_error: 'Could not reach the model host. Check your internet connection or use already installed models offline.',
     model_download_size_exceeded: 'The downloaded file exceeded the expected manifest size and was discarded.',
@@ -261,8 +261,8 @@ const tr: typeof en = {
   aiStaleWarning: 'Öneriler oluşturulduktan sonra öğe değişti. Güvenli uygulama için yeniden oluşturun.',
   aiLatencyInfo: (ms: number, device: string) => `${ms} ms · ${device.toUpperCase()}`,
   errors: {
-    ai_runtime_unavailable: 'Bu Python ortamında ONNX Runtime kurulu değil.',
-    tokenizers_unavailable: 'Bu Python ortamında tokenizers paketi kurulu değil.',
+    ai_runtime_unavailable: 'Bu Python ortamında ONNX Runtime kurulu değil. Yerel yapay zekâ çıkarımını etkinleştirmek için Labelvion klasöründeki Install-AI-Runtime.cmd dosyasını çalıştırın (onayınızla isteğe bağlı kurulur).',
+    tokenizers_unavailable: 'Bu Python ortamında tokenizers paketi kurulu değil. İsteğe bağlı yapay zekâ çalışma zamanı için Install-AI-Runtime.cmd dosyasını çalıştırın.',
     download_confirmation_required: 'Model indirmek için açık kullanıcı onayı gereklidir.',
     model_download_network_error: 'Model sunucusuna ulaşılamadı. İnternet bağlantınızı kontrol edin veya kurulu modelleri çevrimdışı kullanın.',
     model_download_size_exceeded: 'İndirilen dosya beklenen manifest boyutunu aştı ve silindi.',

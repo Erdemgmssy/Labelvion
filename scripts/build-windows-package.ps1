@@ -38,6 +38,7 @@ foreach ($file in @(
     'Labelvion.cmd',
     'Stop-Labelvion.cmd',
     'Install-Labelvion.cmd',
+    'Install-AI-Runtime.cmd',
     'OpenLabel.cmd',
     'Stop-OpenLabel.cmd',
     'Install-OpenLabel.cmd',
