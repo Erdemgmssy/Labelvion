@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { projectPath, textNavigationPath, textPath, write } from '../../api/workspace';
-import type { Label, Project, TextAnnotationContent, TextItemDetail, TextNavigation } from '../../api/workspace';
+import type { Label, Project, TextAnnotationContent, TextItemDetail, TextNavigation, TextSpan } from '../../api/workspace';
 import { Dialog } from '../../app/Dialog';
 import { RequestError } from '../../app/RequestError';
 import { useQuery } from '../../app/useQuery';
@@ -17,6 +17,7 @@ import type { SaveState } from '../editor/saveQueue';
 import { deleteTextDraftVersion, listTextDrafts, putTextDraft } from './textDrafts';
 import type { TextDraft } from './textDrafts';
 import { TextVersionDialog } from './TextVersionDialog';
+import { buildSegments, selectionToCodePointRange, sliceCodePoints } from './unicode';
 import './text.css';
 import '../editor/editor.css';
 
@@ -55,6 +56,7 @@ function TextEditorSession({ projectId, textId, context, text, locale, navigatio
 }) {
   const editor = editorMessages[locale];
   const t = textMessages[locale];
+  const isSpanTask = initialProject.task_type === 'span_annotation';
   const navigation = useQuery<TextNavigation>(textNavigationPath(projectId, textId, context.status, context.split, context.label ?? ''));
   const [project, setProject] = useState(initialProject);
   const [history, setHistory] = useState(() => initialHistory<TextAnnotationContent>(contentOf(initial)));
@@ -68,8 +70,12 @@ function TextEditorSession({ projectId, textId, context, text, locale, navigatio
   const writes = useRef(Promise.resolve());
   const persisted = useRef(false);
   const mounted = useRef(false);
+  const docRef = useRef<HTMLElement>(null);
   const [drafts, setDrafts] = useState<TextDraft[]>([]);
   const [storageWarning, setStorageWarning] = useState(false);
+  const [activeClass, setActiveClass] = useState(classes[0]?.id ?? '');
+  const [selectedSpanId, setSelectedSpanId] = useState('');
+  const [spanWarning, setSpanWarning] = useState('');
   const [modal, setModal] = useState<'negative' | 'help' | 'conflict' | 'recover' | ''>('');
   const [panelOpen] = useState(() => matchMedia('(min-width: 760px)').matches);
 
@@ -145,6 +151,7 @@ function TextEditorSession({ projectId, textId, context, text, locale, navigatio
     if (next === historyRef.current) return;
     historyRef.current = next;
     setHistory(next);
+    setSpanWarning('');
     queue.current?.edit(next.current);
   }
 
@@ -152,6 +159,7 @@ function TextEditorSession({ projectId, textId, context, text, locale, navigatio
     const next = initialHistory<TextAnnotationContent>(snapshot);
     historyRef.current = next;
     setHistory(next);
+    setSelectedSpanId('');
   }
 
   function save() { if (!modal) void queue.current?.flush(); }
@@ -166,7 +174,51 @@ function TextEditorSession({ projectId, textId, context, text, locale, navigatio
     update({ ...current, classification_label_id: labelId, spans: [], status: 'labeled' });
   }
 
+  function upsertSpan(span: TextSpan) {
+    const current = historyRef.current.current;
+    const exists = current.spans.some((item) => item.id === span.id);
+    if (!exists && current.spans.length >= 1000) { setSpanWarning(editor.maxBoxes); return; }
+    const duplicate = current.spans.some((item) => item.id !== span.id && item.label_id === span.label_id && item.start === span.start && item.end === span.end);
+    if (duplicate) return;
+    const spans = (exists ? current.spans.map((item) => item.id === span.id ? span : item) : [...current.spans, span])
+      .sort((a, b) => a.start - b.start || a.end - b.end);
+    setSelectedSpanId(span.id);
+    update({ ...current, classification_label_id: null, spans, status: current.status === 'negative' ? 'pending' : current.status });
+  }
+
+  function removeSpan(id: string) {
+    const current = historyRef.current.current;
+    const spans = current.spans.filter((item) => item.id !== id);
+    if (spans.length === current.spans.length) return;
+    if (selectedSpanId === id) setSelectedSpanId('');
+    update({ ...current, spans, status: !spans.length && current.status === 'labeled' ? 'pending' : current.status });
+  }
+
+  function handleSelectionEnd() {
+    if (!isSpanTask || !activeClass || !docRef.current) return;
+    const selection = window.getSelection();
+    const range = selectionToCodePointRange(docRef.current, selection);
+    if (!range) return;
+    let [start, end] = range;
+    const rawSlice = sliceCodePoints(initial.content, start, end);
+    if (!rawSlice.trim()) {
+      setSpanWarning(t.selectionEmpty);
+      selection?.removeAllRanges();
+      return;
+    }
+    // Trim accidental leading/trailing spaces while preserving exact interior characters.
+    const leading = rawSlice.length - rawSlice.trimStart().length;
+    const trailing = rawSlice.length - rawSlice.trimEnd().length;
+    start += leading;
+    end -= trailing;
+    selection?.removeAllRanges();
+    if (end > start) {
+      upsertSpan({ id: crypto.randomUUID(), label_id: activeClass, start, end });
+    }
+  }
+
   function negative() {
+    setSelectedSpanId('');
     update({ ...historyRef.current.current, classification_label_id: null, spans: [], status: 'negative' });
     setModal('');
   }
@@ -186,33 +238,49 @@ function TextEditorSession({ projectId, textId, context, text, locale, navigatio
         return;
       }
       if (event.altKey) return;
-      if (project.task_type === 'text_classification' && /^[1-9]$/.test(key)) {
+      if (/^[1-9]$/.test(key)) {
         const chosen = classes[Number(key) - 1];
-        if (chosen) { event.preventDefault(); assignClass(chosen.id); }
+        if (chosen) {
+          event.preventDefault();
+          if (isSpanTask) setActiveClass(chosen.id);
+          else assignClass(chosen.id);
+        }
         return;
       }
+      if (isSpanTask && (key === 'delete' || key === 'backspace') && selectedSpanId) {
+        event.preventDefault();
+        removeSpan(selectedSpanId);
+        return;
+      }
+      if (key === 'escape') { setSelectedSpanId(''); return; }
       if (key === 'arrowleft') { event.preventDefault(); go(navigation.data?.previous_id); }
       if (key === 'arrowright') { event.preventDefault(); go(navigation.data?.next_id); }
     }
     window.addEventListener('keydown', keys);
     return () => window.removeEventListener('keydown', keys);
-  }, [modal, navigation.data, projectId, textId, context, project.task_type, classes]);
+  }, [modal, navigation.data, projectId, textId, context, isSpanTask, classes, selectedSpanId]);
 
   const current = history.current;
-  const labels = new Map(classes.map((label) => [label.id, label]));
+  const labels = useMemo(() => new Map(classes.map((label) => [label.id, label])), [classes]);
+  const segments = useMemo(() => (isSpanTask ? buildSegments(initial.content, current.spans) : []), [isSpanTask, initial.content, current.spans]);
   const assignedLabel = current.classification_label_id ? labels.get(current.classification_label_id) : undefined;
+  const selectedSpan = current.spans.find((span) => span.id === selectedSpanId);
   const navigationData = navigation.data;
   const activeFilters = [
     ...[context.status, context.split].filter(Boolean).map((value) => text[value as TextAnnotationContent['status'] | TextAnnotationContent['split']]),
     ...(context.label ? [labels.has(context.label) ? displayLabelName(labels.get(context.label)!.name, locale, project.template) : editor.unknownClass] : []),
   ];
   const shortcuts = [
-    ['1–9', t.classShortcut],
+    ['1–9', isSpanTask ? t.activeSpanLabel : t.classShortcut],
+    ...(isSpanTask ? [['Delete', t.deleteSpan]] : []),
     ['Ctrl+Z', editor.undo],
     ['Ctrl+Shift+Z / Ctrl+Y', editor.redo],
     ['Ctrl+S', editor.manualSave],
     ['← / →', `${t.previousText} / ${t.nextText}`],
   ];
+
+  const canFinish = isSpanTask ? current.spans.length > 0 : !!current.classification_label_id;
+  const hasAnnotations = isSpanTask ? current.spans.length > 0 : !!current.classification_label_id;
 
   return <div className="annotation-editor">
     <header className="editor-header">
@@ -228,6 +296,7 @@ function TextEditorSession({ projectId, textId, context, text, locale, navigatio
     </header>
     {storageWarning && <p className="error" role="alert">{editor.draftWarning}</p>}
     {state.phase === 'failed' && <p className="error" role="alert">{errorMessage(text, state.error ?? 'request_failed')}</p>}
+    {spanWarning && <p className="error" role="alert">{spanWarning}</p>}
     {state.phase === 'conflict' && <div className="request-error"><span>{editor.conflictDescription}</span><button type="button" onClick={() => setModal('conflict')}>{editor.viewConflict}</button></div>}
 
     <div className="text-editor-grid">
@@ -236,13 +305,46 @@ function TextEditorSession({ projectId, textId, context, text, locale, navigatio
           <strong>{initial.original_name}{initial.source_row ? ` #${initial.source_row}` : ''}</strong>
           <div style={{ display: 'flex', alignItems: 'center', gap: '.6rem' }}>
             <span className="muted">{t.characters(initial.char_count)}</span>
-            <span className={`editor-badge ${assignedLabel ? 'badge-labeled' : ''}`}>
-              {assignedLabel ? displayLabelName(assignedLabel.name, locale, project.template) : t.noClassAssigned}
-            </span>
+            {isSpanTask
+              ? <span className="editor-badge badge-labeled">{t.spansCount(current.spans.length)}</span>
+              : <span className={`editor-badge ${assignedLabel ? 'badge-labeled' : ''}`}>
+                  {assignedLabel ? displayLabelName(assignedLabel.name, locale, project.template) : t.noClassAssigned}
+                </span>}
           </div>
         </div>
-        <article className="text-document-body">{initial.content}</article>
+        {isSpanTask ? (
+          <article ref={docRef} className="text-document-body" onMouseUp={handleSelectionEnd} onKeyUp={handleSelectionEnd}>
+            {segments.map((seg) => {
+              if (!seg.spans.length) {
+                return <span key={`${seg.start}-${seg.end}`} data-cp-start={seg.start} data-cp-end={seg.end}>{seg.text}</span>;
+              }
+              const topSpan = seg.spans.find((s) => s.id === selectedSpanId) ?? seg.spans[seg.spans.length - 1];
+              const topLabel = labels.get(topSpan.label_id);
+              const color = labelColor(topSpan.label_id, topLabel?.sort_order);
+              const isSelected = seg.spans.some((s) => s.id === selectedSpanId);
+              return (
+                <span key={`${seg.start}-${seg.end}`} className={`text-span-mark${isSelected ? ' is-selected' : ''}`}
+                  style={{ backgroundColor: `${color}2b`, borderBottomColor: color }}
+                  onClick={() => { if (!window.getSelection()?.toString()) setSelectedSpanId(topSpan.id); }}>
+                  <span data-cp-start={seg.start} data-cp-end={seg.end}>{seg.text}</span>
+                  {seg.endingSpans.map((endSpan) => {
+                    const lbl = labels.get(endSpan.label_id);
+                    const tagColor = labelColor(endSpan.label_id, lbl?.sort_order);
+                    return <span key={endSpan.id} className="text-span-tag" data-non-text="true"
+                      style={{ backgroundColor: tagColor, color: '#fff', userSelect: 'none' }}
+                      onClick={(event) => { event.stopPropagation(); setSelectedSpanId(endSpan.id); }}>
+                      {lbl ? displayLabelName(lbl.name, locale, project.template) : editor.unknownClass}
+                    </span>;
+                  })}
+                </span>
+              );
+            })}
+          </article>
+        ) : (
+          <article className="text-document-body">{initial.content}</article>
+        )}
         <div className="text-document-bottom">
+          {isSpanTask && <p className="muted" style={{ fontSize: '.78rem' }}>{t.overlapHint}</p>}
           {navigation.error && <RequestError code={navigation.error} text={text} retry={navigation.refresh} />}
           <div className="text-nav-strip">
             <button type="button" aria-label={t.previousText} title={t.previousText} disabled={!navigationData?.previous_id} onClick={() => go(navigationData?.previous_id)}>← {text.previous}</button>
@@ -264,18 +366,72 @@ function TextEditorSession({ projectId, textId, context, text, locale, navigatio
 
       <details className="editor-inspector" open={panelOpen}>
         <summary>{editor.details}</summary>
-        <section>
-          <h2>{t.assignClass}</h2>
-          {!classes.length ? <p className="muted">{editor.addClassFirst}</p> : <>
-            <p className="muted">{t.classificationHint}</p>
-            <div className="editor-class-list">{classes.map((label, index) => <button type="button" key={label.id}
-              aria-pressed={current.classification_label_id === label.id} onClick={() => assignClass(label.id)}>
-              <span className="label-swatch" style={{ background: labelColor(label.id, label.sort_order) }} />
-              <span>{index < 9 ? `${index + 1}. ` : ''}{displayLabelName(label.name, locale, project.template)}</span>
-            </button>)}</div>
-            {current.classification_label_id && <button className="return-pending" type="button" onClick={() => assignClass(null)}>{t.clearClass}</button>}
-          </>}
-        </section>
+        {isSpanTask ? <>
+          <section>
+            <h2>{t.activeSpanLabel}</h2>
+            {!classes.length ? <p className="muted">{editor.addClassFirst}</p> : <>
+              <p className="muted">{t.spanSelectionHint}</p>
+              <div className="editor-class-list">{classes.map((label, index) => <button type="button" key={label.id}
+                aria-pressed={activeClass === label.id} onClick={() => setActiveClass(label.id)}>
+                <span className="label-swatch" style={{ background: labelColor(label.id, label.sort_order) }} />
+                <span>{index < 9 ? `${index + 1}. ` : ''}{label.name}</span>
+              </button>)}</div>
+            </>}
+          </section>
+          <section>
+            <h2>{t.spansHeading} <span>{current.spans.length}</span></h2>
+            {!current.spans.length && <p className="muted">{t.noSpans}</p>}
+            <div className="editor-box-list">{current.spans.map((span, index) => {
+              const lbl = labels.get(span.label_id);
+              const quote = sliceCodePoints(initial.content, span.start, span.end);
+              return <button type="button" key={span.id} aria-pressed={selectedSpanId === span.id} onClick={() => setSelectedSpanId(span.id)}>
+                <span className="label-swatch" style={{ background: labelColor(span.label_id, lbl?.sort_order) }} />
+                <span>{index + 1}. {lbl?.name ?? editor.unknownClass} — “{quote.length > 26 ? `${quote.slice(0, 26)}…` : quote}”</span>
+              </button>;
+            })}</div>
+            {selectedSpan && <div className="selected-box">
+              <h3>{t.selectedSpan}</h3>
+              <p className="span-quote">{sliceCodePoints(initial.content, selectedSpan.start, selectedSpan.end)}</p>
+              <label className="field">{editor.classForBox}<select value={selectedSpan.label_id}
+                onChange={(event) => upsertSpan({ ...selectedSpan, label_id: event.target.value })}>
+                {!labels.has(selectedSpan.label_id) && <option value={selectedSpan.label_id} disabled>{editor.unknownClass}</option>}
+                {classes.map((label) => <option key={label.id} value={label.id}>{label.name}</option>)}
+              </select></label>
+              <div className="coordinates" style={{ gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }}>
+                <div><dt>{t.spanRange} Start</dt><dd><input type="number" min={0} max={selectedSpan.end - 1} value={selectedSpan.start}
+                  style={{ width: '100%', minHeight: '1.8rem', padding: '.15rem .3rem' }}
+                  onChange={(event) => {
+                    const nextStart = Number(event.target.value);
+                    if (Number.isInteger(nextStart) && nextStart >= 0 && nextStart < selectedSpan.end) {
+                      upsertSpan({ ...selectedSpan, start: nextStart });
+                    }
+                  }} /></dd></div>
+                <div><dt>{t.spanRange} End</dt><dd><input type="number" min={selectedSpan.start + 1} max={initial.char_count} value={selectedSpan.end}
+                  style={{ width: '100%', minHeight: '1.8rem', padding: '.15rem .3rem' }}
+                  onChange={(event) => {
+                    const nextEnd = Number(event.target.value);
+                    if (Number.isInteger(nextEnd) && nextEnd > selectedSpan.start && nextEnd <= initial.char_count) {
+                      upsertSpan({ ...selectedSpan, end: nextEnd });
+                    }
+                  }} /></dd></div>
+              </div>
+              <button className="danger-text" type="button" onClick={() => removeSpan(selectedSpan.id)}>{t.deleteSpan}</button>
+            </div>}
+          </section>
+        </> : (
+          <section>
+            <h2>{t.assignClass}</h2>
+            {!classes.length ? <p className="muted">{editor.addClassFirst}</p> : <>
+              <p className="muted">{t.classificationHint}</p>
+              <div className="editor-class-list">{classes.map((label, index) => <button type="button" key={label.id}
+                aria-pressed={current.classification_label_id === label.id} onClick={() => assignClass(label.id)}>
+                <span className="label-swatch" style={{ background: labelColor(label.id, label.sort_order) }} />
+                <span>{index < 9 ? `${index + 1}. ` : ''}{displayLabelName(label.name, locale, project.template)}</span>
+              </button>)}</div>
+              {current.classification_label_id && <button className="return-pending" type="button" onClick={() => assignClass(null)}>{t.clearClass}</button>}
+            </>}
+          </section>
+        )}
         <section className="asset-completion">
           <h2>{editor.imageState}</h2>
           <span className={`editor-badge badge-${current.status}`}>{text[current.status]}</span>
@@ -283,9 +439,9 @@ function TextEditorSession({ projectId, textId, context, text, locale, navigatio
             {(['unassigned', 'train', 'val', 'test'] as const).map((split) => <option key={split} value={split}>{text[split]}</option>)}
           </select></label>
           <div className="completion-actions">
-            <button className="primary" type="button" disabled={!current.classification_label_id || current.status === 'labeled'}
+            <button className="primary" type="button" disabled={!canFinish || current.status === 'labeled'}
               onClick={() => update({ ...current, status: 'labeled' })}>{editor.finish}</button>
-            <button type="button" disabled={current.status === 'negative'} onClick={() => current.classification_label_id ? setModal('negative') : negative()}>{editor.markNegative}</button>
+            <button type="button" disabled={current.status === 'negative'} onClick={() => hasAnnotations ? setModal('negative') : negative()}>{editor.markNegative}</button>
           </div>
           {current.status !== 'pending' && <button className="return-pending" type="button" onClick={() => update({ ...current, status: 'pending' })}>{editor.setPending}</button>}
         </section>
@@ -303,7 +459,7 @@ function TextEditorSession({ projectId, textId, context, text, locale, navigatio
       <p>{editor.recoverDescription}</p>
       <ul className="draft-list">{drafts.map((draft) => <li key={draft.editId}>
         <p>{new Intl.DateTimeFormat(locale, { dateStyle: 'short', timeStyle: 'medium' }).format(draft.updatedAt)}<br />
-          {editor.revision(draft.baseRevision)}</p>
+          {editor.revision(draft.baseRevision)}{isSpanTask ? ` · ${t.spansCount(draft.content.spans.length)}` : ''}</p>
         <div className="actions"><button type="button" onClick={() => {
           enqueue(() => deleteTextDraftVersion(draft.editId, draft.version));
           setDrafts((items) => items.filter((item) => item.editId !== draft.editId));

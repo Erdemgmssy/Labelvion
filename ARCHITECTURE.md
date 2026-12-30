@@ -115,6 +115,12 @@ Küme bölmesi, tamamlanmış adayları sürümlü seed ve kalıcı kimlikten he
 - **6.5 Arayüz geliştirmeleri:** Kalıcı açık/koyu tema (`openlabel.theme`) ve galeri/editör gezinmesinde `label_id` ile sınıf filtresi eklendi.
 - **6.6 Windows paketleme:** PowerShell 5.1/7+ uyumlu kurulum, yükseltme (otomatik ön yedekleme ile), taşınabilir ZIP paketleme ve çift tıklayarak başlatma/durdurma komutları eklendi.
 
+## Aşama 7 — Metin projeleri ve aralık sözleşmesi
+
+- **Görev türleri ve şema (`005_text_projects.sql`, `user_version=5`):** `projects.task_type` değerleri `text_classification` ve `span_annotation` türlerini, `projects.template` ise `sentiment_analysis` şablonunu destekler. Metin kayıtları `text_items`, sınıf atamaları `text_classifications`, metin aralıkları `text_spans` tablolarında saklanır.
+- **Satır sonu normalleştirme:** UTF-8 içe aktarımda isteğe bağlı BOM kaldırılır, NUL bayt ve geçersiz UTF-8 reddedilir, tüm satır sonları (`\r\n`, `\r`) tek kanonik `\n` (LF) biçimine dönüştürülür.
+- **Metin aralığı (Span) başlangıç ve bitiş sözleşmesi:** Tüm aralıklar 0 tabanlı **Unicode kod noktası (code point)** cinsinden `[start, end)` yarı-açık aralığı olarak saklanır (`start` dahil, `end` hariç; `0 <= start < end <= len(content)`). Python `str` indekslemesi doğrudan Unicode kod noktası kullanır; tarayıcıdaki JavaScript UTF-16 kod birimi konumları (`Selection` / `Range`) `frontend/src/features/text/unicode.ts` yardımcılarıyla çift yönlü olarak kanonik Unicode kod noktalarına dönüştürülür. Böylece Türkçe karakterler, emojiler (`🌱`, `👨‍👩‍👧‍👦`), birleşik Unicode işaretleri (`e\u0301`) ve çok satırlı metinlerde Python, tarayıcı ve dışa aktarma arasında bire bir konum uyumu korunur.
+
 ## Teknolojiler ve bağımlılıklar
 
 | Katman | Seçim | Gerekçe |
