@@ -84,6 +84,7 @@ export interface ExportPreview extends DatasetQuality {
   token: string;
   images: number;
   boxes: number;
+  spans?: number;
   classified?: number;
   classes: number;
   negative: number;

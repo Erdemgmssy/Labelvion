@@ -168,7 +168,7 @@ export async function write<T>(
   return response.status === 204 ? undefined as T : response.json() as Promise<T>;
 }
 
-export type ExportFormat = 'yolo' | 'coco' | 'yolo_seg' | 'coco_seg' | 'folder_cls' | 'csv_cls';
+export type ExportFormat = 'yolo' | 'coco' | 'yolo_seg' | 'coco_seg' | 'folder_cls' | 'csv_cls' | 'csv_text' | 'openlabel_json';
 
 export async function requestArchive(projectId: string, format: ExportFormat, token: string, signal: AbortSignal): Promise<Blob> {
   const response = await fetch(`${projectPath(projectId)}/exports`, {

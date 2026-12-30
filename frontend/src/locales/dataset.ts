@@ -21,9 +21,9 @@ const en = {
   qualityHint: 'Checks image files, annotation structure, perceptual similarity, split leakage, class balance and split readiness. Visual review is still recommended.',
   noFindings: 'No findings for this severity.', allFindings: 'All findings', severity: 'Severity', exportReady: 'Ready to export',
   exportBlocked: 'Resolve the issues marked as blocking before exporting.', exportFormat: 'Export format',
-  included: 'Images to export', excluded: 'Excluded images', reason: 'Reason', noExcluded: 'All images are included.',
-  download: 'Download ZIP', downloaded: 'Download started.', findings: 'Quality findings', openImage: 'Review image',
-  exportHint: 'The ZIP contains the managed images and labels for finished images assigned to a split.',
+  included: 'Images to export', includedTexts: 'Texts to export', excluded: 'Excluded items', reason: 'Reason', noExcluded: 'All items are included.',
+  download: 'Download ZIP', downloaded: 'Download started.', findings: 'Quality findings', openImage: 'Review item',
+  exportHint: 'The ZIP contains the finished items, labels, and split assignments.',
   formatLabels: {
     yolo: 'YOLO Detection',
     coco: 'COCO Detection',
@@ -31,6 +31,8 @@ const en = {
     coco_seg: 'COCO Segmentation',
     folder_cls: 'ImageFolder / YOLO Classify',
     csv_cls: 'Classification CSV + Images',
+    csv_text: 'Text CSV (formula-safe)',
+    openlabel_json: 'OpenLabel JSON (v1.0)',
   },
   issue: {
     pending_image: 'Annotation is pending', unassigned_image: 'No split assigned', missing_media: 'Managed image missing or unavailable',
@@ -74,9 +76,9 @@ const tr: typeof en = {
   qualityHint: 'Görüntü dosyaları, etiket yapısı, algısal benzerlik, küme sızıntısı, sınıf dengesi ve küme yeterliliği kontrol edilir. Görsel inceleme yine önerilir.',
   noFindings: 'Bu önem düzeyinde bulgu yok.', allFindings: 'Tüm bulgular', severity: 'Önem düzeyi', exportReady: 'Dışa aktarmaya hazır',
   exportBlocked: 'Dışa aktarmadan önce engelleyici bulguları gider.', exportFormat: 'Dışa aktarma biçimi',
-  included: 'Aktarılacak görüntü', excluded: 'Dışarıda bırakılan görüntüler', reason: 'Neden', noExcluded: 'Tüm görüntüler dahil ediliyor.',
-  download: 'ZIP indir', downloaded: 'İndirme başlatıldı.', findings: 'Kalite bulguları', openImage: 'Görüntüyü incele',
-  exportHint: 'ZIP, tamamlanmış ve bir kümeye atanmış örneklerin yönetilen görüntülerini ve etiketlerini içerir.',
+  included: 'Aktarılacak görüntü', includedTexts: 'Aktarılacak metin', excluded: 'Dışarıda bırakılan öğeler', reason: 'Neden', noExcluded: 'Tüm öğeler dahil ediliyor.',
+  download: 'ZIP indir', downloaded: 'İndirme başlatıldı.', findings: 'Kalite bulguları', openImage: 'Öğeyi incele',
+  exportHint: 'ZIP, tamamlanmış ve bir kümeye atanmış örneklerin içeriklerini ve etiketlerini içerir.',
   formatLabels: {
     yolo: 'YOLO Detection',
     coco: 'COCO Detection',
@@ -84,6 +86,8 @@ const tr: typeof en = {
     coco_seg: 'COCO Segmentation',
     folder_cls: 'ImageFolder / YOLO Classify',
     csv_cls: 'Sınıflandırma CSV + Görüntüler',
+    csv_text: 'Metin CSV (formül korumalı)',
+    openlabel_json: 'OpenLabel JSON (v1.0)',
   },
   issue: {
     pending_image: 'Etiketleme bekliyor', unassigned_image: 'Kümeye atanmamış', missing_media: 'Yönetilen görüntü eksik veya kullanılamıyor',

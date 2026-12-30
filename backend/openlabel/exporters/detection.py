@@ -14,17 +14,22 @@ from starlette.types import Receive, Scope, Send
 
 from openlabel.api.annotations import polygon_area
 from openlabel.api.errors import ApiError
+from openlabel.api.projects import is_text_task
+from openlabel.exporters.text import sanitize_csv_cell, write_openlabel_json, write_text_csv
 from openlabel.storage.datasets import Box, Image, Review, SPLITS
 from openlabel.storage.media import media_directory
 
 
-ExportFormat = Literal["yolo", "coco", "yolo_seg", "coco_seg", "folder_cls", "csv_cls"]
+ExportFormat = Literal["yolo", "coco", "yolo_seg", "coco_seg", "folder_cls", "csv_cls", "csv_text", "openlabel_json"]
 DETECTION_FORMATS: tuple[ExportFormat, ...] = ("yolo", "coco", "yolo_seg", "coco_seg")
 CLASSIFICATION_FORMATS: tuple[ExportFormat, ...] = ("folder_cls", "csv_cls")
+TEXT_FORMATS: tuple[ExportFormat, ...] = ("csv_text", "openlabel_json")
 UNSAFE_FOLDER_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]+')
 
 
 def formats_for_task(task_type: str) -> tuple[ExportFormat, ...]:
+    if is_text_task(task_type):
+        return TEXT_FORMATS
     return CLASSIFICATION_FORMATS if task_type == "image_classification" else DETECTION_FORMATS
 
 
@@ -161,7 +166,10 @@ def write_classification_csv(archive: ZipFile, review: Review) -> None:
             copyfileobj(original, member, length=256 * 1024)
         label_id = image.classification_label_id
         class_index, class_name = classes_by_id[label_id] if label_id is not None else ("", "")
-        writer.writerow([member_path, image.split, image.status, class_index, class_name, image.original_name])
+        writer.writerow([
+            member_path, image.split, image.status, class_index,
+            sanitize_csv_cell(class_name), sanitize_csv_cell(image.original_name),
+        ])
     archive.writestr(ZipInfo("labels.csv"), buffer.getvalue())
     classes_json = [{"id": index, "name": label.name} for index, label in enumerate(review.dataset.labels)]
     archive.writestr(ZipInfo("classes.json"), json.dumps(classes_json, ensure_ascii=False, indent=2))
@@ -173,7 +181,11 @@ def build_archive(data_directory: Path, review: Review, file_format: ExportForma
     temporary = TemporaryFile(mode="w+b", dir=media_directory(data_directory, "tmp"))
     try:
         with ZipFile(temporary, "w", compression=ZIP_STORED) as archive:
-            if file_format == "folder_cls":
+            if file_format == "csv_text":
+                write_text_csv(archive, review)
+            elif file_format == "openlabel_json":
+                write_openlabel_json(archive, review)
+            elif file_format == "folder_cls":
                 write_classification_folder(archive, review)
             elif file_format == "csv_cls":
                 write_classification_csv(archive, review)

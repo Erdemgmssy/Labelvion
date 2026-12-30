@@ -7,6 +7,7 @@ from fastapi import APIRouter
 from pydantic import BaseModel, ConfigDict, Field
 
 from openlabel.api.errors import ApiError
+from openlabel.api.projects import is_text_task
 from openlabel.exporters.detection import ArchiveDownload, ExportFormat, build_archive, formats_for_task
 from openlabel.storage.datasets import Review, load_dataset, review_dataset, statistics
 from openlabel.storage.splits import Plan, apply_split, preview_split
@@ -41,6 +42,18 @@ class ExportRequest(BaseModel):
 
 
 def export_summary(review: Review) -> dict:
+    if is_text_task(review.dataset.task_type):
+        return {
+            "task_type": review.dataset.task_type,
+            "formats": list(formats_for_task(review.dataset.task_type)),
+            "ready": review.ready, "token": review.token(), "images": len(review.included_texts),
+            "boxes": 0,
+            "spans": sum(len(item.spans) for item in review.included_texts),
+            "classified": sum(item.classification_label_id is not None for item in review.included_texts),
+            "classes": len(review.dataset.labels),
+            "negative": sum(item.status == "negative" for item in review.included_texts), "splits": review.splits,
+            "excluded": review.excluded, "findings": review.findings,
+        }
     return {
         "task_type": review.dataset.task_type,
         "formats": list(formats_for_task(review.dataset.task_type)),

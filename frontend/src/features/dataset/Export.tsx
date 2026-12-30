@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ExportPreview } from '../../api/dataset';
-import { downloadExport, errorCode, projectPath } from '../../api/workspace';
+import { downloadExport, errorCode, isTextTask, projectPath } from '../../api/workspace';
 import type { ExportFormat } from '../../api/workspace';
 import { RequestError } from '../../app/RequestError';
 import { useQuery } from '../../app/useQuery';
@@ -8,7 +8,7 @@ import { errorMessage } from '../../locales/messages';
 import { Findings, ImageLink, Metrics, PagedRows, SplitDistribution, issueText } from './Report';
 import type { DatasetProps } from './Report';
 
-export function Export({ projectId, text, data }: DatasetProps) {
+export function Export({ projectId, text, data, locale = 'tr', isText, template }: DatasetProps) {
   const query = useQuery<ExportPreview>(`${projectPath(projectId)}/exports/preview`);
   const [format, setFormat] = useState<ExportFormat>('yolo');
   const [busy, setBusy] = useState(false);
@@ -47,7 +47,9 @@ export function Export({ projectId, text, data }: DatasetProps) {
   if (query.error) return <RequestError code={query.error} text={text} retry={query.refresh} />;
   if (!query.data) return <p role="status">{text.loading}</p>;
   const result = query.data;
-  const isClassification = result.task_type === 'image_classification';
+  const textProject = isText ?? isTextTask(result.task_type);
+  const isClassification = result.task_type === 'image_classification' || result.task_type === 'text_classification';
+  const isSpan = result.task_type === 'span_annotation';
   return <div className="dataset-layout">
     <section className="panel dataset-panel export-options">
       <div className="dataset-section-heading"><p className={result.ready ? 'success-text' : 'error-text'}>{result.ready ? data.exportReady : data.exportBlocked}</p>
@@ -63,8 +65,12 @@ export function Export({ projectId, text, data }: DatasetProps) {
       {downloaded && <p role="status" className="success-text">{data.downloaded}</p>}
     </section>
     <Metrics items={[
-      [data.included, result.images],
-      isClassification ? [data.classifiedImages, result.classified ?? (result.images - result.negative)] : [data.totalBoxes, result.boxes],
+      [textProject ? data.includedTexts : data.included, result.images],
+      isSpan
+        ? [data.totalSpans, result.spans ?? 0]
+        : isClassification
+          ? [textProject ? data.classifiedTexts : data.classifiedImages, result.classified ?? (result.images - result.negative)]
+          : [data.totalBoxes, result.boxes],
       [data.classes, result.classes],
       [data.negative, result.negative],
     ]} />
@@ -74,11 +80,11 @@ export function Export({ projectId, text, data }: DatasetProps) {
         <div className="dataset-table-wrap"><table className="dataset-table"><thead><tr>
           <th scope="col">{data.image}</th><th scope="col">{data.reason}</th>
         </tr></thead><tbody>{rows.map((row) => <tr key={row.id}>
-          <th scope="row"><ImageLink projectId={projectId} assetId={row.id} name={row.name} /></th>
+          <th scope="row"><ImageLink projectId={projectId} assetId={row.id} name={row.name} isText={textProject} /></th>
           <td>{row.reasons.map((reason) => issueText(data, reason)).join(' · ')}</td>
         </tr>)}</tbody></table></div>}
       </PagedRows>}
     </section>
-    <Findings findings={result.findings} projectId={projectId} text={text} data={data} />
+    <Findings findings={result.findings} projectId={projectId} text={text} data={data} locale={locale} isText={textProject} template={template} />
   </div>;
 }
