@@ -75,11 +75,12 @@ Push-Location backend
 try { ..\.venv\Scripts\python.exe -m pytest } finally { Pop-Location }
 ```
 
-Otomatik testler kendi geçici veritabanlarını ve sentetik PNG örneğini kullanır. Tüm etiketleme akışının ağ kapalı ve temiz Windows ortamındaki kabul testi MVP yayınına planlandı.
+Otomatik testler kendi geçici veritabanlarını ve sentetik PNG örneğini kullanır. Yedekleme ve geri yükleme adımları ile Windows doğrulamalarının kapsamı [MVP_RELEASE.md](MVP_RELEASE.md) dosyasındadır.
 
 ## Belgeler
 
 - [ROADMAP.md](ROADMAP.md) — Açık kaynak araç karşılaştırması, MVP kabul ölçütleri ve geliştirme aşamaları.
 - [PROJECT_STATUS.md](PROJECT_STATUS.md) — Uygulanan özellikler, testler, açık noktalar ve sonraki aşama.
+- [MVP_RELEASE.md](MVP_RELEASE.md) — MVP kabul sonuçları, yerel yedekleme, performans ve yayın öncesi inceleme.
 - [ARCHITECTURE.md](ARCHITECTURE.md) — Klasör planı, veri modeli, API, bağımlılıklar ve veri saklama kararları.
 - [AGENTS.md](AGENTS.md) — Depoda çalışan geliştiriciler ve kodlama ajanları için çalışma kuralları.
