@@ -13,10 +13,13 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 25
     env:
-      LABELVION_DATA_DIR: ${{ runner.temp }}/labelvion-ci-data
-      LABELVION_MODELS_DIR: ${{ runner.temp }}/labelvion-ci-models
       PYTHONDONTWRITEBYTECODE: '1'
     steps:
+      - name: Configure isolated CI directories
+        shell: pwsh
+        run: |
+          "LABELVION_DATA_DIR=${{ runner.temp }}/labelvion-ci-data" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "LABELVION_MODELS_DIR=${{ runner.temp }}/labelvion-ci-models" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
