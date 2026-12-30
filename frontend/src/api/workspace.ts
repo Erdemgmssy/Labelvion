@@ -261,6 +261,62 @@ export function textNavigationPath(projectId: string, textId: string, status: st
   return `${textPath(projectId, textId)}/navigation${query.size ? `?${query}` : ''}`;
 }
 
+export type TxtMode = 'document' | 'lines';
+
+export interface TextFileOutcome {
+  name: string;
+  valid: number;
+  imported: number;
+  duplicates: number;
+  skipped_empty: number;
+  columns: string[];
+  selected_column: string | null;
+  samples: string[];
+  error: string | null;
+}
+
+export interface TextImportPreview {
+  total_valid: number;
+  total_duplicates: number;
+  total_empty: number;
+  files: TextFileOutcome[];
+}
+
+export interface TextImportResult {
+  total_imported: number;
+  total_duplicates: number;
+  total_empty: number;
+  files: TextFileOutcome[];
+}
+
+export async function previewTextFiles(
+  projectId: string, files: File[], txtMode: TxtMode, csvColumn: string, signal?: AbortSignal,
+): Promise<TextImportPreview> {
+  const body = new FormData();
+  files.forEach((file) => body.append('files', file));
+  body.set('txt_mode', txtMode);
+  if (csvColumn) body.set('csv_column', csvColumn);
+  const response = await fetch(`${projectPath(projectId)}/texts/preview`, {
+    method: 'POST', signal, headers: { [clientHeader]: 'web' }, body,
+  });
+  if (!response.ok) throw responseError(await response.json().catch(() => null), response.status);
+  return response.json() as Promise<TextImportPreview>;
+}
+
+export async function importTextFiles(
+  projectId: string, files: File[], txtMode: TxtMode, csvColumn: string, signal?: AbortSignal,
+): Promise<TextImportResult> {
+  const body = new FormData();
+  files.forEach((file) => body.append('files', file));
+  body.set('txt_mode', txtMode);
+  if (csvColumn) body.set('csv_column', csvColumn);
+  const response = await fetch(`${projectPath(projectId)}/texts`, {
+    method: 'POST', signal, headers: { [clientHeader]: 'web' }, body,
+  });
+  if (!response.ok) throw responseError(await response.json().catch(() => null), response.status);
+  return response.json() as Promise<TextImportResult>;
+}
+
 export function uploadAssets(
   projectId: string, files: File[], onProgress: (value: number) => void, signal: AbortSignal,
 ): Promise<UploadResult[]> {

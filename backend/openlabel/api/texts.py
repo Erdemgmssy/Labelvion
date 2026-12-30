@@ -2,14 +2,21 @@ from pathlib import Path
 import sqlite3
 from typing import Annotated
 
+from anyio import Semaphore
 from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import UploadFile
 from starlette.requests import ClientDisconnect
 
 from openlabel.api.annotations import AssetSplit, AssetStatus, Identifier, MAX_ANNOTATION_BODY, MAX_ANNOTATIONS, MAX_REVISION
 from openlabel.api.errors import ApiError
+from openlabel.api.media import parse_upload
 from openlabel.api.projects import is_text_task, project_row
+from openlabel.importers.text import (
+    MAX_TEXT_BODY_BYTES, MAX_TEXT_FILE_BYTES, MAX_TEXT_FILES, TXT_MODES, TxtMode,
+    prepare_text_uploads, store_prepared_texts,
+)
 from openlabel.storage.database import connect, write_transaction
 
 
@@ -263,6 +270,68 @@ def save_text_annotation_set(database_path: Path, project_id: str, text_id: str,
 
 def texts_router(database_path: Path) -> APIRouter:
     router = APIRouter(prefix="/api/v1/projects/{project_id}/texts")
+    upload_slots = Semaphore(2)
+
+    async def read_text_upload(request: Request) -> tuple[list[tuple[str, bytes]], TxtMode, str | None]:
+        form = await parse_upload(
+            request, max_files=MAX_TEXT_FILES, max_fields=4, max_body=MAX_TEXT_BODY_BYTES,
+        )
+        try:
+            files: list[tuple[str, bytes]] = []
+            txt_mode_raw = "document"
+            csv_column: str | None = None
+            for key, item in form.multi_items():
+                if key == "files" and isinstance(item, UploadFile):
+                    data = await run_in_threadpool(item.file.read, MAX_TEXT_FILE_BYTES + 1)
+                    files.append((item.filename or "", data))
+                elif key == "txt_mode" and isinstance(item, str):
+                    txt_mode_raw = item
+                elif key == "csv_column" and isinstance(item, str):
+                    csv_column = item or None
+                else:
+                    raise ApiError(400, "invalid_multipart")
+            if not files:
+                raise ApiError(400, "invalid_multipart")
+            if txt_mode_raw not in TXT_MODES:
+                raise ApiError(422, "invalid_request")
+            return files, txt_mode_raw, csv_column  # type: ignore[return-value]
+        finally:
+            await form.close()
+
+    def ensure_text_project(project_id: str) -> None:
+        with connect(database_path, read_only=True, named_rows=True) as connection:
+            require_text_project(connection, project_id)
+
+    @router.post("/preview")
+    async def preview_texts(project_id: str, request: Request) -> dict:
+        await run_in_threadpool(ensure_text_project, project_id)
+        async with upload_slots:
+            files, txt_mode, csv_column = await read_text_upload(request)
+            _, outcomes = await run_in_threadpool(
+                prepare_text_uploads, database_path, project_id, files, txt_mode=txt_mode, csv_column=csv_column,
+            )
+            return {
+                "total_valid": sum(item.valid for item in outcomes),
+                "total_duplicates": sum(item.duplicates for item in outcomes),
+                "total_empty": sum(item.skipped_empty for item in outcomes),
+                "files": outcomes,
+            }
+
+    @router.post("")
+    async def upload_texts(project_id: str, request: Request) -> dict:
+        await run_in_threadpool(ensure_text_project, project_id)
+        async with upload_slots:
+            files, txt_mode, csv_column = await read_text_upload(request)
+            prepared, outcomes = await run_in_threadpool(
+                prepare_text_uploads, database_path, project_id, files, txt_mode=txt_mode, csv_column=csv_column,
+            )
+            final = await run_in_threadpool(store_prepared_texts, database_path, project_id, prepared, outcomes)
+            return {
+                "total_imported": sum(item.imported for item in final),
+                "total_duplicates": sum(item.duplicates for item in final),
+                "total_empty": sum(item.skipped_empty for item in final),
+                "files": final,
+            }
 
     @router.get("")
     def list_texts(
