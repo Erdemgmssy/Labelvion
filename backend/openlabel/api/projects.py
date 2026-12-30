@@ -1,5 +1,6 @@
 from pathlib import Path
 import sqlite3
+from typing import Literal
 import unicodedata
 from uuid import uuid4
 
@@ -10,9 +11,18 @@ from openlabel.api.errors import ApiError
 from openlabel.storage.database import connect, write_transaction
 
 
+TaskType = Literal["object_detection", "image_classification"]
+
+
 class NameInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str
+
+
+class ProjectCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str
+    task_type: TaskType = "object_detection"
 
 
 class Project(BaseModel):
@@ -75,11 +85,11 @@ def projects_router(database_path: Path) -> APIRouter:
             return [Project(**dict(row)) for row in rows]
 
     @router.post("", status_code=201)
-    def create_project(data: NameInput) -> Project:
+    def create_project(data: ProjectCreate) -> Project:
         name = valid_name(data.name)
         project_id = uuid4().hex
         with write_transaction(database_path) as connection:
-            connection.execute("INSERT INTO projects (id, name) VALUES (?, ?)", (project_id, name))
+            connection.execute("INSERT INTO projects (id, name, task_type) VALUES (?, ?, ?)", (project_id, name, data.task_type))
             return Project(**dict(project_row(connection, project_id)))
 
     @router.get("/{project_id}")
@@ -133,6 +143,8 @@ def projects_router(database_path: Path) -> APIRouter:
             label_row(connection, project_id, label_id)
             if connection.execute(
                 "SELECT 1 FROM annotations WHERE project_id = ? AND label_id = ? LIMIT 1", (project_id, label_id)
+            ).fetchone() or connection.execute(
+                "SELECT 1 FROM asset_classifications WHERE project_id = ? AND label_id = ? LIMIT 1", (project_id, label_id)
             ).fetchone():
                 raise ApiError(409, "label_in_use")
             connection.execute("DELETE FROM labels WHERE project_id = ? AND id = ?", (project_id, label_id))

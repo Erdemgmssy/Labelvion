@@ -1,6 +1,9 @@
 from contextlib import suppress
+import csv
+from io import StringIO
 import json
 from pathlib import Path
+import re
 from shutil import copyfileobj
 from tempfile import TemporaryFile
 from typing import BinaryIO, Literal
@@ -10,11 +13,36 @@ from fastapi.responses import StreamingResponse
 from starlette.types import Receive, Scope, Send
 
 from openlabel.api.annotations import polygon_area
+from openlabel.api.errors import ApiError
 from openlabel.storage.datasets import Box, Image, Review, SPLITS
 from openlabel.storage.media import media_directory
 
 
-ExportFormat = Literal["yolo", "coco", "yolo_seg", "coco_seg"]
+ExportFormat = Literal["yolo", "coco", "yolo_seg", "coco_seg", "folder_cls", "csv_cls"]
+DETECTION_FORMATS: tuple[ExportFormat, ...] = ("yolo", "coco", "yolo_seg", "coco_seg")
+CLASSIFICATION_FORMATS: tuple[ExportFormat, ...] = ("folder_cls", "csv_cls")
+UNSAFE_FOLDER_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]+')
+
+
+def formats_for_task(task_type: str) -> tuple[ExportFormat, ...]:
+    return CLASSIFICATION_FORMATS if task_type == "image_classification" else DETECTION_FORMATS
+
+
+def safe_folder_names(review: Review) -> dict[str, str]:
+    used: set[str] = {"_negative"}
+    mapping: dict[str, str] = {}
+    for index, label in enumerate(review.dataset.labels):
+        cleaned = UNSAFE_FOLDER_CHARS.sub("_", label.name).strip(" .")
+        if not cleaned or cleaned in {".", ".."}:
+            cleaned = f"class_{index}"
+        candidate = cleaned
+        suffix = 1
+        while candidate.casefold() in used:
+            candidate = f"{cleaned}_{suffix}"
+            suffix += 1
+        used.add(candidate.casefold())
+        mapping[label.id] = candidate
+    return mapping
 
 
 def image_name(image: Image, path: Path) -> str:
@@ -90,18 +118,74 @@ def write_coco(archive: ZipFile, review: Review, *, segmentation: bool = False) 
         archive.writestr(ZipInfo(f"annotations/instances_{split}.json"), json.dumps(dataset, ensure_ascii=False, allow_nan=False))
 
 
+def write_classification_folder(archive: ZipFile, review: Review) -> None:
+    folders = safe_folder_names(review)
+    classes_by_id = {label.id: (index, label.name) for index, label in enumerate(review.dataset.labels)}
+    manifest = []
+    for image in review.included:
+        path = review.paths[image.id]
+        label_id = image.classification_label_id
+        folder = folders[label_id] if label_id is not None else "_negative"
+        member_path = f"{image.split}/{folder}/{image.id}{path.suffix}"
+        with path.open("rb") as original, archive.open(member_path, "w", force_zip64=True) as member:
+            copyfileobj(original, member, length=256 * 1024)
+        class_index, class_name = classes_by_id[label_id] if label_id is not None else (None, None)
+        manifest.append({
+            "path": member_path,
+            "split": image.split,
+            "status": image.status,
+            "class_id": class_index,
+            "class_name": class_name,
+            "original_name": image.original_name,
+        })
+    classes_text = "\n".join(label.name for label in review.dataset.labels) + ("\n" if review.dataset.labels else "")
+    archive.writestr(ZipInfo("classes.txt"), classes_text)
+    metadata = {
+        "task_type": "image_classification",
+        "classes": [{"id": index, "name": label.name, "folder": folders[label.id]}
+                    for index, label in enumerate(review.dataset.labels)],
+        "images": manifest,
+    }
+    archive.writestr(ZipInfo("manifest.json"), json.dumps(metadata, ensure_ascii=False, indent=2))
+
+
+def write_classification_csv(archive: ZipFile, review: Review) -> None:
+    classes_by_id = {label.id: (index, label.name) for index, label in enumerate(review.dataset.labels)}
+    buffer = StringIO()
+    writer = csv.writer(buffer, lineterminator="\n")
+    writer.writerow(["image_path", "split", "status", "class_id", "class_name", "original_name"])
+    for image in review.included:
+        path = review.paths[image.id]
+        member_path = image_name(image, path)
+        with path.open("rb") as original, archive.open(member_path, "w", force_zip64=True) as member:
+            copyfileobj(original, member, length=256 * 1024)
+        label_id = image.classification_label_id
+        class_index, class_name = classes_by_id[label_id] if label_id is not None else ("", "")
+        writer.writerow([member_path, image.split, image.status, class_index, class_name, image.original_name])
+    archive.writestr(ZipInfo("labels.csv"), buffer.getvalue())
+    classes_json = [{"id": index, "name": label.name} for index, label in enumerate(review.dataset.labels)]
+    archive.writestr(ZipInfo("classes.json"), json.dumps(classes_json, ensure_ascii=False, indent=2))
+
+
 def build_archive(data_directory: Path, review: Review, file_format: ExportFormat) -> BinaryIO:
+    if file_format not in formats_for_task(review.dataset.task_type):
+        raise ApiError(422, "incompatible_export_format")
     temporary = TemporaryFile(mode="w+b", dir=media_directory(data_directory, "tmp"))
     try:
         with ZipFile(temporary, "w", compression=ZIP_STORED) as archive:
-            for image in review.included:
-                path = review.paths[image.id]
-                with path.open("rb") as original, archive.open(image_name(image, path), "w", force_zip64=True) as member:
-                    copyfileobj(original, member, length=256 * 1024)
-            if file_format in ("yolo", "yolo_seg"):
-                write_yolo(archive, review, segmentation=(file_format == "yolo_seg"))
+            if file_format == "folder_cls":
+                write_classification_folder(archive, review)
+            elif file_format == "csv_cls":
+                write_classification_csv(archive, review)
             else:
-                write_coco(archive, review, segmentation=(file_format == "coco_seg"))
+                for image in review.included:
+                    path = review.paths[image.id]
+                    with path.open("rb") as original, archive.open(image_name(image, path), "w", force_zip64=True) as member:
+                        copyfileobj(original, member, length=256 * 1024)
+                if file_format in ("yolo", "yolo_seg"):
+                    write_yolo(archive, review, segmentation=(file_format == "yolo_seg"))
+                else:
+                    write_coco(archive, review, segmentation=(file_format == "coco_seg"))
         temporary.seek(0)
         return temporary
     except BaseException:

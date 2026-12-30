@@ -15,7 +15,8 @@ from starlette.formparsers import MultiPartException, MultiPartParser
 from starlette.requests import ClientDisconnect
 
 from openlabel.api.annotations import (
-    Annotation, AssetSplit, AssetStatus, annotation_payload, annotation_request_schema, get_asset_row, read_annotations, save_annotation_set,
+    Annotation, AssetSplit, AssetStatus, annotation_payload, annotation_request_schema, get_asset_row, read_annotations,
+    read_classification, save_annotation_set,
 )
 from openlabel.api.errors import ApiError
 from openlabel.api.projects import project_row
@@ -47,6 +48,7 @@ class AssetPage(BaseModel):
 
 class AssetDetail(Asset):
     annotations: list[Annotation]
+    classification_label_id: str | None = None
 
 
 class AssetNavigation(BaseModel):
@@ -154,7 +156,11 @@ def media_router(root: Path, database_path: Path) -> APIRouter:
         with connect(database_path, read_only=True, named_rows=True) as connection:
             connection.execute("BEGIN")
             asset = get_asset_row(connection, project_id, asset_id)
-            return AssetDetail(**dict(asset), annotations=read_annotations(connection, project_id, asset_id))
+            return AssetDetail(
+                **dict(asset),
+                annotations=read_annotations(connection, project_id, asset_id),
+                classification_label_id=read_classification(connection, project_id, asset_id),
+            )
 
     @router.put(
         "/{asset_id}/annotation-set",

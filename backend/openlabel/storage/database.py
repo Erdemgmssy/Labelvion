@@ -5,7 +5,7 @@ import sqlite3
 import re
 
 
-DATABASE_VERSION = 3
+DATABASE_VERSION = 4
 MIGRATIONS = Path(__file__).resolve().parents[1] / "migrations"
 
 
@@ -62,6 +62,7 @@ def migrate(path: Path) -> None:
     verify_sqlite_runtime()
     path.parent.mkdir(parents=True, exist_ok=True)
     with connect(path) as connection:
+        connection.execute("PRAGMA foreign_keys = OFF")
         connection.execute("BEGIN IMMEDIATE")
         with connection:
             version = connection.execute("PRAGMA user_version").fetchone()[0]
@@ -86,7 +87,11 @@ def migrate(path: Path) -> None:
                     raise sqlite3.OperationalError(f"Invalid migration {migration.name}: {error}") from error
                 finally:
                     connection.set_authorizer(None)
+                violations = connection.execute("PRAGMA foreign_key_check").fetchall()
+                if violations:
+                    raise sqlite3.IntegrityError(f"Foreign key violations after migration {migration.name}.")
                 connection.execute(f"PRAGMA user_version = {next_version}")
 
+        connection.execute("PRAGMA foreign_keys = ON")
         if connection.execute("PRAGMA journal_mode = WAL").fetchone()[0] != "wal":
             raise RuntimeError("Could not enable SQLite WAL mode on the local data directory.")

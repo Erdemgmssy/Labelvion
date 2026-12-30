@@ -58,6 +58,7 @@ class Image:
     revision: int
     phash: str | None = None
     boxes: list[Box] = field(default_factory=list)
+    classification_label_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -66,6 +67,7 @@ class Dataset:
     labels: list[Label]
     images: dict[str, Image]
     orphan_boxes: int
+    task_type: str = "object_detection"
 
 
 @dataclass(frozen=True)
@@ -139,11 +141,19 @@ class Review:
 def load_dataset(database_path: Path, project_id: str) -> Dataset:
     with connect(database_path, read_only=True, named_rows=True) as connection:
         connection.execute("BEGIN")
-        project_row(connection, project_id)
+        project = project_row(connection, project_id)
+        task_type = project["task_type"]
         labels = [Label(**dict(row)) for row in connection.execute(
             "SELECT id, name FROM labels WHERE project_id = ? ORDER BY sort_order, id", (project_id,)
         )]
-        images = {row["id"]: Image(**dict(row)) for row in connection.execute(
+        classifications: dict[str, str] = {}
+        if task_type == "image_classification":
+            for row in connection.execute(
+                "SELECT asset_id, label_id FROM asset_classifications WHERE project_id = ? ORDER BY rowid",
+                (project_id,),
+            ):
+                classifications.setdefault(row["asset_id"], row["label_id"])
+        images = {row["id"]: Image(**dict(row), classification_label_id=classifications.get(row["id"])) for row in connection.execute(
             """SELECT id, original_name, media_path, width, height, status, split, revision, phash
                FROM assets WHERE project_id = ? ORDER BY id""", (project_id,)
         )}
@@ -179,7 +189,13 @@ def load_dataset(database_path: Path, project_id: str) -> Dataset:
                 orphan_boxes += 1
             else:
                 image.boxes.append(Box(**fields))
-    return Dataset(project_id, labels, images, orphan_boxes)
+    return Dataset(project_id, labels, images, orphan_boxes, task_type=task_type)
+
+
+def image_label_ids(dataset: Dataset, image: Image) -> list[str]:
+    if dataset.task_type == "image_classification":
+        return [image.classification_label_id] if image.classification_label_id is not None else []
+    return [box.label_id for box in image.boxes if box.project_id == dataset.project_id]
 
 
 def statistics(dataset: Dataset) -> dict:
@@ -188,14 +204,17 @@ def statistics(dataset: Dataset) -> dict:
     objects: Counter[str] = Counter()
     image_counts: Counter[str] = Counter()
     for image in dataset.images.values():
-        identifiers = [box.label_id for box in image.boxes if box.project_id == dataset.project_id]
+        identifiers = image_label_ids(dataset, image)
         objects.update(identifiers)
         image_counts.update(set(identifiers))
     total = len(dataset.images)
     complete = states["labeled"] + states["negative"]
     return {
+        "task_type": dataset.task_type,
         "total_images": total, "labeled": states["labeled"], "pending": states["pending"], "negative": states["negative"],
-        "total_boxes": sum(len(image.boxes) for image in dataset.images.values()), "class_count": len(dataset.labels),
+        "total_boxes": sum(len(image.boxes) for image in dataset.images.values()),
+        "total_classifications": sum(image.classification_label_id is not None for image in dataset.images.values()),
+        "class_count": len(dataset.labels),
         "completion": round(100 * complete / total, 2) if total else 0,
         "splits": {split: splits[split] for split in (*SPLITS, "unassigned")},
         "classes": [{"id": label.id, "name": label.name, "objects": objects[label.id], "images": image_counts[label.id]}
@@ -225,6 +244,15 @@ def box_findings(dataset: Dataset, image: Image, label_ids: set[str]) -> tuple[C
     size_ok = all(isinstance(side, int) and side > 0 for side in (image.width, image.height))
     if not size_ok:
         errors["invalid_image_size"] += 1
+    if dataset.task_type == "image_classification":
+        if image.status == "labeled" and image.classification_label_id is None:
+            errors["labeled_without_class"] += 1
+        if image.status == "negative" and image.classification_label_id is not None:
+            errors["negative_with_class"] += 1
+        if image.classification_label_id is not None and image.classification_label_id not in label_ids:
+            errors["invalid_label_reference"] += 1
+        return errors, warnings
+
     if image.status == "labeled" and not image.boxes:
         errors["labeled_without_boxes"] += 1
     if image.status == "negative" and image.boxes:
@@ -308,8 +336,8 @@ def _similarity_checks(
                     detail=f"{first.split} / {second.split}",
                 ))
             if first.status in COMPLETED and second.status in COMPLETED:
-                first_sig = (first.status, frozenset(box.label_id for box in first.boxes if box.project_id == dataset.project_id))
-                second_sig = (second.status, frozenset(box.label_id for box in second.boxes if box.project_id == dataset.project_id))
+                first_sig = (first.status, frozenset(image_label_ids(dataset, first)))
+                second_sig = (second.status, frozenset(image_label_ids(dataset, second)))
                 if first_sig != second_sig:
                     findings.append(Finding(
                         "inconsistent_similar_labels", "warning", False, first.id, first.original_name, 1,
@@ -330,9 +358,7 @@ def _class_distribution_checks(dataset: Dataset, included: list[Image], counts: 
     for image in dataset.images.values():
         if image.status == "labeled":
             has_labeled = True
-        for box in image.boxes:
-            if box.project_id == dataset.project_id:
-                all_counts[box.label_id] += 1
+        all_counts.update(image_label_ids(dataset, image))
 
     if has_labeled:
         for label in dataset.labels:
@@ -356,9 +382,7 @@ def _class_distribution_checks(dataset: Dataset, included: list[Image], counts: 
         eval_counts: Counter[str] = Counter()
         for image in included:
             target = train_counts if image.split == "train" else eval_counts
-            for box in image.boxes:
-                if box.project_id == dataset.project_id:
-                    target[box.label_id] += 1
+            target.update(image_label_ids(dataset, image))
         for label in dataset.labels:
             if eval_counts[label.id] > 0 and train_counts[label.id] == 0:
                 findings.append(Finding(
@@ -416,7 +440,7 @@ def review_dataset(dataset: Dataset, data_directory: Path) -> Review:
         for code, count in warnings.items():
             findings.append(Finding(code, "warning", False, image.id, image.original_name, count))
         if member and image.split == "train" and image.status == "labeled" and not errors:
-            train_objects += len(image.boxes)
+            train_objects += 1 if dataset.task_type == "image_classification" else len(image.boxes)
 
     similar_pairs, similarity_findings = _similarity_checks(dataset, hashes)
     findings.extend(similarity_findings)

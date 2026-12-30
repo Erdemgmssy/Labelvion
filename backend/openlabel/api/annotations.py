@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, ValidationError,
 from starlette.requests import ClientDisconnect
 
 from openlabel.api.errors import ApiError
+from openlabel.api.projects import project_row
 from openlabel.storage.database import write_transaction
 
 
@@ -75,7 +76,8 @@ class Annotation(BaseModel):
 
 class AnnotationSet(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
-    annotations: list[Annotation] = Field(max_length=MAX_ANNOTATIONS)
+    annotations: list[Annotation] = Field(default_factory=list, max_length=MAX_ANNOTATIONS)
+    classification_label_id: Identifier | None = None
     status: AssetStatus
     split: AssetSplit
     base_revision: int = Field(ge=0, le=MAX_REVISION)
@@ -84,10 +86,12 @@ class AnnotationSet(BaseModel):
     def validate_set(self):
         if len({box.id for box in self.annotations}) != len(self.annotations):
             raise ValueError("Annotation IDs must be unique.")
-        if self.status == "labeled" and not self.annotations:
-            raise ValueError("A labeled image requires at least one annotation.")
-        if self.status == "negative" and self.annotations:
-            raise ValueError("A negative image cannot have annotations.")
+        if self.annotations and self.classification_label_id is not None:
+            raise ValueError("Cannot mix box/polygon annotations and image classification label.")
+        if self.status == "labeled" and not self.annotations and self.classification_label_id is None:
+            raise ValueError("A labeled image requires at least one annotation or class.")
+        if self.status == "negative" and (self.annotations or self.classification_label_id is not None):
+            raise ValueError("A negative image cannot have annotations or a class.")
         return self
 
 
@@ -162,32 +166,66 @@ def validate_boxes(connection: sqlite3.Connection, project_id: str, asset: sqlit
             raise ApiError(409, "annotation_id_in_use")
 
 
+def read_classification(connection: sqlite3.Connection, project_id: str, asset_id: str) -> str | None:
+    row = connection.execute(
+        "SELECT label_id FROM asset_classifications WHERE project_id = ? AND asset_id = ? ORDER BY rowid LIMIT 1",
+        (project_id, asset_id),
+    ).fetchone()
+    return row["label_id"] if row is not None else None
+
+
 def save_annotation_set(path: Path, project_id: str, asset_id: str, data: AnnotationSet) -> dict:
     with write_transaction(path) as connection:
+        project = project_row(connection, project_id)
+        task_type = project["task_type"]
         asset = get_asset_row(connection, project_id, asset_id)
         if asset["revision"] != data.base_revision:
             raise ApiError(409, "revision_conflict")
         if asset["revision"] >= MAX_REVISION:
             raise ApiError(409, "revision_limit")
-        validate_boxes(connection, project_id, asset, data.annotations)
-        connection.execute("DELETE FROM annotations WHERE project_id = ? AND asset_id = ?", (project_id, asset_id))
-        connection.executemany(
-            "INSERT INTO annotations (id, project_id, asset_id, label_id, x, y, width, height) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            ((box.id, project_id, asset_id, box.label_id, box.x, box.y, box.width, box.height) for box in data.annotations),
-        )
-        polygons = [
-            (box.id, json.dumps(box.points, allow_nan=False))
-            for box in data.annotations if box.points is not None
-        ]
-        if polygons:
+
+        if task_type == "image_classification":
+            if data.annotations:
+                raise ApiError(422, "invalid_annotation_set")
+            if data.status == "labeled" and data.classification_label_id is None:
+                raise ApiError(422, "invalid_annotation_set")
+            if data.classification_label_id is not None:
+                exists = connection.execute(
+                    "SELECT 1 FROM labels WHERE project_id = ? AND id = ?",
+                    (project_id, data.classification_label_id),
+                ).fetchone()
+                if exists is None:
+                    raise ApiError(422, "invalid_annotation_label")
+            connection.execute("DELETE FROM asset_classifications WHERE project_id = ? AND asset_id = ?", (project_id, asset_id))
+            if data.classification_label_id is not None:
+                connection.execute(
+                    "INSERT INTO asset_classifications (project_id, asset_id, label_id) VALUES (?, ?, ?)",
+                    (project_id, asset_id, data.classification_label_id),
+                )
+        else:
+            if data.classification_label_id is not None:
+                raise ApiError(422, "invalid_annotation_set")
+            validate_boxes(connection, project_id, asset, data.annotations)
+            connection.execute("DELETE FROM annotations WHERE project_id = ? AND asset_id = ?", (project_id, asset_id))
             connection.executemany(
-                "INSERT INTO annotation_polygons (annotation_id, points_json) VALUES (?, ?)",
-                polygons,
+                "INSERT INTO annotations (id, project_id, asset_id, label_id, x, y, width, height) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                ((box.id, project_id, asset_id, box.label_id, box.x, box.y, box.width, box.height) for box in data.annotations),
             )
+            polygons = [
+                (box.id, json.dumps(box.points, allow_nan=False))
+                for box in data.annotations if box.points is not None
+            ]
+            if polygons:
+                connection.executemany(
+                    "INSERT INTO annotation_polygons (annotation_id, points_json) VALUES (?, ?)",
+                    polygons,
+                )
+
         connection.execute(
             "UPDATE assets SET status = ?, split = ?, revision = revision + 1 WHERE project_id = ? AND id = ?",
             (data.status, data.split, project_id, asset_id),
         )
         saved = dict(get_asset_row(connection, project_id, asset_id))
         saved["annotations"] = data.annotations
+        saved["classification_label_id"] = data.classification_label_id
     return saved

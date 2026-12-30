@@ -19,6 +19,9 @@ export function VersionDialog({ projectId, assetId, current, classes, close, cho
       <h3>{title}</h3>
       {revision !== undefined && <p>{editor.revision(revision)}</p>}
       <p>{editor.summaryStatus} · {text[snapshot.status]}<br />{editor.summarySplit} · {text[snapshot.split]}</p>
+      {snapshot.classification_label_id !== undefined ? <p>{editor.assignedClass}: <strong>
+        {snapshot.classification_label_id ? (labels.get(snapshot.classification_label_id)?.name ?? editor.unknownClass) : editor.noClassAssigned}
+      </strong></p> : <>
       <p>{editor.boxesCount(snapshot.annotations.length)}</p>
       <ul>{snapshot.annotations.map((box) => <li key={box.id}>
         <span className="label-swatch" style={{ background: labelColor(box.label_id, labels.get(box.label_id)?.sort_order) }} />
@@ -28,6 +31,7 @@ export function VersionDialog({ projectId, assetId, current, classes, close, cho
           x {coordinate(box.x)} · y {coordinate(box.y)} · W {coordinate(box.width)} · H {coordinate(box.height)}
         </small>
       </li>)}</ul>
+      </>}
     </section>;
   }
 

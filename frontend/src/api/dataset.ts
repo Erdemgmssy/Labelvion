@@ -1,14 +1,16 @@
-import type { AssetSplit } from './workspace';
+import type { AssetSplit, ExportFormat, TaskType } from './workspace';
 
 export type AssignedSplit = Exclude<AssetSplit, 'unassigned'>;
 export type SplitCounts = Record<AssignedSplit, number>;
 
 export interface DatasetStatistics {
+  task_type?: TaskType;
   total_images: number;
   labeled: number;
   pending: number;
   negative: number;
   total_boxes: number;
+  total_classifications?: number;
   class_count: number;
   completion: number;
   splits: Record<AssetSplit, number>;
@@ -74,9 +76,12 @@ export interface DatasetQuality {
 }
 
 export interface ExportPreview extends DatasetQuality {
+  task_type?: TaskType;
+  formats?: ExportFormat[];
   token: string;
   images: number;
   boxes: number;
+  classified?: number;
   classes: number;
   negative: number;
   splits: SplitCounts;

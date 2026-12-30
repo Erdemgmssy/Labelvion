@@ -37,7 +37,12 @@ export function Editor(props: EditorProps) {
 }
 
 function contentOf(detail: AssetDetail): AnnotationContent {
-  return { annotations: detail.annotations, status: detail.status, split: detail.split };
+  return {
+    annotations: detail.annotations,
+    ...(detail.classification_label_id !== undefined ? { classification_label_id: detail.classification_label_id } : {}),
+    status: detail.status,
+    split: detail.split,
+  };
 }
 
 function EditorSession({ projectId, assetId, context, text, locale, navigationGuard, initial, initialProject, classes }: EditorProps & {
@@ -59,9 +64,10 @@ function EditorSession({ projectId, assetId, context, text, locale, navigationGu
   const mounted = useRef(false);
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [storageWarning, setStorageWarning] = useState(false);
+  const isClassification = project.task_type === 'image_classification';
   const [selected, setSelected] = useState('');
   const [activeClass, setActiveClass] = useState(classes[0]?.id ?? '');
-  const [tool, setTool] = useState<Tool>('draw');
+  const [tool, setTool] = useState<Tool>(() => initialProject.task_type === 'image_classification' ? 'hand' : 'draw');
   const [space, setSpace] = useState(false);
   const [visible, setVisible] = useState(true);
   const [zoom, setZoom] = useState(1);
@@ -178,9 +184,23 @@ function EditorSession({ projectId, assetId, context, text, locale, navigationGu
     update({ ...current, annotations, status: !annotations.length && current.status === 'labeled' ? 'pending' : current.status });
   }
 
+  function assignClassification(labelId: string | null) {
+    const current = historyRef.current.current;
+    if (labelId === null) {
+      update({ ...current, annotations: [], classification_label_id: null, status: current.status === 'labeled' ? 'pending' : current.status });
+      return;
+    }
+    update({ ...current, annotations: [], classification_label_id: labelId, status: 'labeled' });
+  }
+
   function negative() {
     setSelected('');
-    update({ ...historyRef.current.current, status: 'negative', annotations: [] });
+    update({
+      ...historyRef.current.current,
+      status: 'negative',
+      annotations: [],
+      ...(isClassification ? { classification_label_id: null } : {}),
+    });
     setModal('');
   }
 
@@ -200,7 +220,16 @@ function EditorSession({ projectId, assetId, context, text, locale, navigationGu
       }
       if (event.altKey) return;
       if (key === ' ' && target instanceof Element && target.closest('button, a, summary')) return;
-      const behavior: Record<string, () => void> = {
+      if (isClassification && /^[1-9]$/.test(key)) {
+        const chosen = classes[Number(key) - 1];
+        if (chosen) { event.preventDefault(); assignClassification(chosen.id); }
+        return;
+      }
+      const behavior: Record<string, () => void> = isClassification ? {
+        ' ': () => setSpace(true),
+        escape: () => setCancel((value) => value + 1),
+        arrowleft: () => go(navigation.data?.previous_id), arrowright: () => go(navigation.data?.next_id), f: () => view('fit'),
+      } : {
         v: () => setTool('select'), b: () => setTool('draw'), p: () => setTool('polygon'), ' ': () => setSpace(true),
         enter: () => { if (tool === 'polygon') polyAction('finish'); },
         backspace: () => { if (tool === 'polygon') polyAction('pop'); },
@@ -219,7 +248,7 @@ function EditorSession({ projectId, assetId, context, text, locale, navigationGu
     window.addEventListener('keyup', release);
     window.addEventListener('blur', blur);
     return () => { window.removeEventListener('keydown', keys); window.removeEventListener('keyup', release); window.removeEventListener('blur', blur); };
-  }, [modal, navigation.data, selected, projectId, assetId, context, tool]);
+  }, [modal, navigation.data, selected, projectId, assetId, context, tool, isClassification, classes]);
 
   const current = history.current;
   const selectedBox = current.annotations.find((box) => box.id === selected);
@@ -227,10 +256,14 @@ function EditorSession({ projectId, assetId, context, text, locale, navigationGu
   const navigationData = navigation.data;
   const activeFilters = [context.status, context.split].filter(Boolean)
     .map((value) => text[value as AnnotationContent['status'] | AnnotationContent['split']]);
-  const shortcuts = [['V', editor.select], ['B', editor.draw], ['P', editor.polygon], ['Enter', editor.finishPolygon],
-    ['Backspace', editor.undoVertex], ['Space', editor.keyboardPan], ['Delete', editor.deleteBox],
-    ['Esc', editor.cancelGesture], ['Ctrl+Z', editor.undo], ['Ctrl+Shift+Z / Ctrl+Y', editor.redo], ['Ctrl+S', editor.manualSave],
-    ['← / →', `${editor.previousImage} / ${editor.nextImage}`], ['F', editor.fit]];
+  const assignedLabel = current.classification_label_id ? labels.get(current.classification_label_id) : undefined;
+  const shortcuts = isClassification
+    ? [['1–9', editor.classShortcut], ['Space', editor.keyboardPan], ['Ctrl+Z', editor.undo], ['Ctrl+Shift+Z / Ctrl+Y', editor.redo],
+      ['Ctrl+S', editor.manualSave], ['← / →', `${editor.previousImage} / ${editor.nextImage}`], ['F', editor.fit]]
+    : [['V', editor.select], ['B', editor.draw], ['P', editor.polygon], ['Enter', editor.finishPolygon],
+      ['Backspace', editor.undoVertex], ['Space', editor.keyboardPan], ['Delete', editor.deleteBox],
+      ['Esc', editor.cancelGesture], ['Ctrl+Z', editor.undo], ['Ctrl+Shift+Z / Ctrl+Y', editor.redo], ['Ctrl+S', editor.manualSave],
+      ['← / →', `${editor.previousImage} / ${editor.nextImage}`], ['F', editor.fit]];
 
   return <div className="annotation-editor">
     <header className="editor-header">
@@ -248,9 +281,11 @@ function EditorSession({ projectId, assetId, context, text, locale, navigationGu
     {editWarning && <p className="error" role="alert">{editWarning}</p>}
     <div className="editor-grid">
       <aside className="editor-toolbar" aria-label={editor.tools}>
-        <ToolButton title={editor.select} description={editor.toolHelp.select} icon="↖" pressed={tool === 'select'} onClick={() => setTool('select')} />
-        <ToolButton title={editor.draw} description={editor.toolHelp.draw} icon="□" pressed={tool === 'draw'} onClick={() => setTool('draw')} />
-        <ToolButton title={editor.polygon} description={editor.toolHelp.polygon} icon="⬠" pressed={tool === 'polygon'} onClick={() => setTool('polygon')} />
+        {!isClassification && <>
+          <ToolButton title={editor.select} description={editor.toolHelp.select} icon="↖" pressed={tool === 'select'} onClick={() => setTool('select')} />
+          <ToolButton title={editor.draw} description={editor.toolHelp.draw} icon="□" pressed={tool === 'draw'} onClick={() => setTool('draw')} />
+          <ToolButton title={editor.polygon} description={editor.toolHelp.polygon} icon="⬠" pressed={tool === 'polygon'} onClick={() => setTool('polygon')} />
+        </>}
         <ToolButton title={editor.hand} description={editor.toolHelp.hand} icon="✥" pressed={tool === 'hand' || space} onClick={() => setTool('hand')} />
         <hr />
         <ToolButton title={editor.zoomIn} description={editor.toolHelp.zoomIn} icon="+" onClick={() => view('in')} />
@@ -263,13 +298,15 @@ function EditorSession({ projectId, assetId, context, text, locale, navigationGu
       </aside>
       <section className="editor-image-panel" aria-label={initial.original_name}>
         <div className="canvas-top"><strong title={initial.original_name}>{initial.original_name}</strong><span>{initial.width} × {initial.height}</span>
-          <label className="boxes-toggle"><input type="checkbox" checked={visible} onChange={(event) => setVisible(event.target.checked)} />{editor.show}</label>
+          {isClassification
+            ? <span className="boxes-toggle"><span className="editor-badge badge-labeled">{assignedLabel?.name ?? editor.noClassAssigned}</span></span>
+            : <label className="boxes-toggle"><input type="checkbox" checked={visible} onChange={(event) => setVisible(event.target.checked)} />{editor.show}</label>}
           <span className="scale" aria-label={editor.viewScale}>{(zoom < .1 ? +(zoom * 100).toFixed(1) : Math.round(zoom * 100))}%</span></div>
-        <Viewport asset={initial} src={assetMedia(projectId, assetId)} boxes={current.annotations} classes={classes}
-          activeLabel={activeClass} selected={selected} tool={tool} space={space} visible={visible} command={command}
+        <Viewport asset={initial} src={assetMedia(projectId, assetId)} boxes={isClassification ? [] : current.annotations} classes={classes}
+          activeLabel={activeClass} selected={selected} tool={isClassification ? 'hand' : tool} space={space} visible={!isClassification && visible} command={command}
           polygonCommand={polygonCommand} cancel={cancel}
           onSelect={setSelected} onEdit={edit} onZoom={setZoom} onDraftCount={setDraftPointCount} text={editor} />
-        {tool === 'polygon' && <div className="polygon-bar">
+        {!isClassification && tool === 'polygon' && <div className="polygon-bar">
           <span>{draftPointCount > 0 ? editor.verticesCount(draftPointCount) : editor.polygonHint}</span>
           {draftPointCount > 0 && <div className="polygon-bar-actions">
             <button type="button" onClick={() => polyAction('pop')}>{editor.undoVertex}</button>
@@ -295,6 +332,18 @@ function EditorSession({ projectId, assetId, context, text, locale, navigationGu
       </section>
       <details className="editor-inspector" open={panelOpen}>
         <summary>{editor.details}</summary>
+        {isClassification ? <section>
+          <h2>{editor.assignClass}</h2>
+          {!classes.length ? <p className="muted">{editor.addClassFirst}</p> : <>
+            <p className="muted">{editor.classificationHint}</p>
+            <div className="editor-class-list">{classes.map((label, index) => <button type="button" key={label.id}
+              aria-pressed={current.classification_label_id === label.id} onClick={() => assignClassification(label.id)}>
+              <span className="label-swatch" style={{ background: labelColor(label.id, label.sort_order) }} />
+              <span>{index < 9 ? `${index + 1}. ` : ''}{label.name}</span>
+            </button>)}</div>
+            {current.classification_label_id && <button className="return-pending" type="button" onClick={() => assignClassification(null)}>{editor.clearClass}</button>}
+          </>}
+        </section> : <>
         <section>
           <h2>{editor.activeClass}</h2>
           {!classes.length && <p className="muted">{editor.addClassFirst}</p>}
@@ -326,6 +375,7 @@ function EditorSession({ projectId, assetId, context, text, locale, navigationGu
             <button className="danger-text" type="button" onClick={removeSelected}>{editor.deleteBox}</button>
           </div>}
         </section>
+        </>}
         <section className="asset-completion">
           <h2>{editor.imageState}</h2>
           <span className={`editor-badge badge-${current.status}`}>{text[current.status]}</span>
@@ -333,16 +383,16 @@ function EditorSession({ projectId, assetId, context, text, locale, navigationGu
             {(['unassigned', 'train', 'val', 'test'] as const).map((split) => <option key={split} value={split}>{text[split]}</option>)}
           </select></label>
           <div className="completion-actions">
-            <button className="primary" type="button" disabled={!current.annotations.length || current.status === 'labeled'}
+            <button className="primary" type="button" disabled={(isClassification ? !current.classification_label_id : !current.annotations.length) || current.status === 'labeled'}
               onClick={() => update({ ...current, status: 'labeled' })}>{editor.finish}</button>
-            <button type="button" disabled={current.status === 'negative'} onClick={() => current.annotations.length ? setModal('negative') : negative()}>{editor.markNegative}</button>
+            <button type="button" disabled={current.status === 'negative'} onClick={() => (isClassification ? !!current.classification_label_id : current.annotations.length > 0) ? setModal('negative') : negative()}>{editor.markNegative}</button>
           </div>
           {current.status !== 'pending' && <button className="return-pending" type="button" onClick={() => update({ ...current, status: 'pending' })}>{editor.setPending}</button>}
         </section>
       </details>
     </div>
-    {modal === 'negative' && <Dialog title={editor.confirmNegative} closeText={text.close} close={() => setModal('')}>
-      <p>{editor.negativeDescription}</p><div className="actions editor-dialog-actions"><button type="button" onClick={() => setModal('')}>{text.cancel}</button>
+    {modal === 'negative' && <Dialog title={isClassification ? editor.confirmNegativeClass : editor.confirmNegative} closeText={text.close} close={() => setModal('')}>
+      <p>{isClassification ? editor.negativeClassDescription : editor.negativeDescription}</p><div className="actions editor-dialog-actions"><button type="button" onClick={() => setModal('')}>{text.cancel}</button>
         <button className="danger" type="button" onClick={negative}>{editor.markNegative}</button></div>
     </Dialog>}
     {modal === 'help' && <Dialog title={editor.shortcutHelp} closeText={text.close} close={() => setModal('')}>

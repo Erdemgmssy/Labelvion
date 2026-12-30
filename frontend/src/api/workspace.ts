@@ -1,7 +1,9 @@
+export type TaskType = 'object_detection' | 'image_classification';
+
 export interface Project {
   id: string;
   name: string;
-  task_type: string;
+  task_type: TaskType;
   created_at: string;
   image_count: number;
   completed_count: number;
@@ -47,6 +49,7 @@ export interface Annotation {
 
 export interface AnnotationContent {
   annotations: Annotation[];
+  classification_label_id?: string | null;
   status: AssetStatus;
   split: AssetSplit;
 }
@@ -105,7 +108,7 @@ export async function write<T>(
   return response.status === 204 ? undefined as T : response.json() as Promise<T>;
 }
 
-export type ExportFormat = 'yolo' | 'coco' | 'yolo_seg' | 'coco_seg';
+export type ExportFormat = 'yolo' | 'coco' | 'yolo_seg' | 'coco_seg' | 'folder_cls' | 'csv_cls';
 
 export async function requestArchive(projectId: string, format: ExportFormat, token: string, signal: AbortSignal): Promise<Blob> {
   const response = await fetch(`${projectPath(projectId)}/exports`, {

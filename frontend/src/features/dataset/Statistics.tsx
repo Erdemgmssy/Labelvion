@@ -10,11 +10,17 @@ export function Statistics({ projectId, text, data }: DatasetProps) {
   if (query.error) return <RequestError code={query.error} text={text} retry={query.refresh} />;
   if (!query.data) return <p role="status">{text.loading}</p>;
   const stats = query.data;
-  const largest = stats.classes.reduce((max, item) => Math.max(max, item.objects), 1);
+  const isClassification = stats.task_type === 'image_classification';
+  const largest = stats.classes.reduce((max, item) => Math.max(max, isClassification ? item.images : item.objects), 1);
   return <div className="dataset-layout">
-    <Metrics items={[[data.totalImages, number(stats.total_images)], [data.labeled, number(stats.labeled)],
-      [data.pending, number(stats.pending)], [data.negative, number(stats.negative)], [data.totalBoxes, number(stats.total_boxes)],
-      [data.classes, number(stats.class_count)], [data.completion, `${number(stats.completion)}%`]]} />
+    <Metrics items={[
+      [data.totalImages, number(stats.total_images)], [data.labeled, number(stats.labeled)],
+      [data.pending, number(stats.pending)], [data.negative, number(stats.negative)],
+      isClassification
+        ? [data.classifiedImages, number(stats.total_classifications ?? stats.labeled)]
+        : [data.totalBoxes, number(stats.total_boxes)],
+      [data.classes, number(stats.class_count)], [data.completion, `${number(stats.completion)}%`],
+    ]} />
     <div className="dataset-two-column">
       <section className="panel dataset-panel"><h2>{data.progress}</h2><Distribution label={data.progress} items={[
         { name: data.labeled, count: stats.labeled, tone: 'labeled' },
@@ -26,11 +32,17 @@ export function Statistics({ projectId, text, data }: DatasetProps) {
     <section className="panel dataset-panel"><h2>{data.classDistribution}</h2>
       {stats.classes.length === 0 ? <p className="muted">{data.noClasses}</p> :
         <div className="dataset-table-wrap"><table className="dataset-table"><thead><tr>
-          <th scope="col">{data.className}</th><th scope="col">{data.objectCount}</th><th scope="col">{data.imageCount}</th>
+          <th scope="col">{data.className}</th>
+          {!isClassification && <th scope="col">{data.objectCount}</th>}
+          <th scope="col">{data.imageCount}</th>
         </tr></thead><tbody>{stats.classes.map((item) => <tr key={item.id}>
-          <th scope="row">{item.name}</th><td><div className="distribution-cell">
+          <th scope="row">{item.name}</th>
+          {!isClassification && <td><div className="distribution-cell">
             <span>{number(item.objects)}</span><span className="distribution-mini" aria-hidden="true"><span style={{ width: `${100 * item.objects / largest}%` }} /></span>
-          </div></td><td>{number(item.images)}</td>
+          </div></td>}
+          <td>{isClassification ? <div className="distribution-cell">
+            <span>{number(item.images)}</span><span className="distribution-mini" aria-hidden="true"><span style={{ width: `${100 * item.images / largest}%` }} /></span>
+          </div> : number(item.images)}</td>
         </tr>)}</tbody></table></div>}
     </section>
   </div>;

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { errorCode, projectPath, projectsPath, write } from '../api/workspace';
-import type { Project } from '../api/workspace';
+import type { Project, TaskType } from '../api/workspace';
 import { Dialog } from '../app/Dialog';
 import { RequestError } from '../app/RequestError';
 import { useQuery } from '../app/useQuery';
@@ -24,6 +24,7 @@ export function ProjectList({ text, locale }: { text: Messages; locale: Locale }
   const [creating, setCreating] = useState(false);
   const [importing, setImporting] = useState(false);
   const [name, setName] = useState('');
+  const [taskType, setTaskType] = useState<TaskType>('object_detection');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
@@ -34,7 +35,7 @@ export function ProjectList({ text, locale }: { text: Messages; locale: Locale }
     setSaving(true);
     setError('');
     try {
-      const project = await write<Project>(projectsPath, 'POST', name);
+      const project = await write<Project>(projectsPath, 'POST', { name, task_type: taskType });
       setCreating(false);
       window.location.hash = `/projects/${project.id}`;
     } catch (failure) {
@@ -50,7 +51,7 @@ export function ProjectList({ text, locale }: { text: Messages; locale: Locale }
         <div><h1>{text.projects}</h1>{projects.data && <p>{text.projectCount(projects.data.length)}</p>}</div>
         <div className="actions project-actions">
           <button type="button" onClick={() => setImporting(true)}>{importMessages[locale].title}</button>
-          <button className="primary" type="button" onClick={() => { setName(''); setError(''); setCreating(true); }}>
+          <button className="primary" type="button" onClick={() => { setName(''); setTaskType('object_detection'); setError(''); setCreating(true); }}>
             <span aria-hidden="true">＋</span> {text.newProject}
           </button>
         </div>
@@ -61,8 +62,8 @@ export function ProjectList({ text, locale }: { text: Messages; locale: Locale }
       <div className="project-grid">
         {projects.data?.map((project) => (
           <a className="project-card" href={`#/projects/${project.id}`} key={project.id}>
-            <span className="project-symbol" aria-hidden="true">▦</span><span className="project-arrow" aria-hidden="true">↗</span>
-            <h2>{project.name}</h2><p>{text.objectDetection}</p>
+            <span className="project-symbol" aria-hidden="true">{project.task_type === 'image_classification' ? '⊞' : '▦'}</span><span className="project-arrow" aria-hidden="true">↗</span>
+            <h2>{project.name}</h2><p>{project.task_type === 'image_classification' ? text.imageClassification : text.objectDetection}</p>
             <span className="project-progress"><span>{text.totalImages(project.image_count)}</span>
               <span>{editorMessages[locale].projectListCompletion(project.completed_count, project.image_count)}</span></span>
             <progress aria-label={editorMessages[locale].progress(project.completed_count, project.image_count)}
@@ -75,6 +76,10 @@ export function ProjectList({ text, locale }: { text: Messages; locale: Locale }
         <p className="muted">{text.newProjectIntro}</p>
         <form onSubmit={create} className="dialog-form">
           <label className="field">{text.projectName}<input autoFocus required maxLength={120} value={name} onChange={(event) => setName(event.target.value)} /></label>
+          <label className="field">{text.taskType}<select value={taskType} onChange={(event) => setTaskType(event.target.value as TaskType)}>
+            <option value="object_detection">{text.objectDetection}</option>
+            <option value="image_classification">{text.imageClassification}</option>
+          </select></label>
           {error && <p className="error" role="alert">{errorMessage(text, error)}</p>}
           <div className="actions"><button type="button" onClick={close} disabled={saving}>{text.cancel}</button><button className="primary" disabled={saving}>{text.createProject}</button></div>
         </form>
@@ -97,7 +102,7 @@ export function ProjectDetail({ id, text, locale, context }: { id: string; text:
       {project.loading && <p role="status">{text.loading}</p>}
       {project.error && <RequestError code={project.error} text={text} retry={project.refresh} />}
       {project.data && <>
-        <div className="page-heading detail-heading"><div><h1>{project.data.name}</h1><p>{text.objectDetection}</p></div></div>
+        <div className="page-heading detail-heading"><div><h1>{project.data.name}</h1><p>{project.data.task_type === 'image_classification' ? text.imageClassification : text.objectDetection}</p></div></div>
         <nav className="project-nav" aria-label={project.data.name}>
           {(Object.keys(tabs) as (keyof typeof tabs)[]).map((key) => <button type="button" key={key}
             aria-pressed={tab === key} onClick={() => setTab(key)}>{tabs[key]}</button>)}

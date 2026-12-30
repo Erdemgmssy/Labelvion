@@ -7,7 +7,7 @@ from fastapi import APIRouter
 from pydantic import BaseModel, ConfigDict, Field
 
 from openlabel.api.errors import ApiError
-from openlabel.exporters.detection import ArchiveDownload, ExportFormat, build_archive
+from openlabel.exporters.detection import ArchiveDownload, ExportFormat, build_archive, formats_for_task
 from openlabel.storage.datasets import Review, load_dataset, review_dataset, statistics
 from openlabel.storage.splits import Plan, apply_split, preview_split
 
@@ -42,8 +42,12 @@ class ExportRequest(BaseModel):
 
 def export_summary(review: Review) -> dict:
     return {
+        "task_type": review.dataset.task_type,
+        "formats": list(formats_for_task(review.dataset.task_type)),
         "ready": review.ready, "token": review.token(), "images": len(review.included),
-        "boxes": sum(len(image.boxes) for image in review.included), "classes": len(review.dataset.labels),
+        "boxes": sum(len(image.boxes) for image in review.included),
+        "classified": sum(image.classification_label_id is not None for image in review.included),
+        "classes": len(review.dataset.labels),
         "negative": sum(image.status == "negative" for image in review.included), "splits": review.splits,
         "excluded": review.excluded, "findings": review.findings,
     }
@@ -82,6 +86,8 @@ def dataset_router(data_directory: Path, database_path: Path) -> APIRouter:
     @router.post("/exports", response_class=ArchiveDownload, responses={200: {"content": {"application/zip": {}}}})
     def export(project_id: str, request: ExportRequest) -> ArchiveDownload:
         report = review_dataset(load_dataset(database_path, project_id), data_directory)
+        if request.format not in formats_for_task(report.dataset.task_type):
+            raise ApiError(422, "incompatible_export_format")
         if report.token() != request.token:
             raise ApiError(409, "export_preview_changed")
         if not report.ready:
