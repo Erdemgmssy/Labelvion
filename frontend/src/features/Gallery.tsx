@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { assetMedia, assetQuery, errorCode, uploadAssets } from '../api/workspace';
-import type { Asset, AssetPage, UploadResult } from '../api/workspace';
+import { assetMedia, assetQuery, errorCode, projectPath, uploadAssets } from '../api/workspace';
+import type { Asset, AssetPage, Label, UploadResult } from '../api/workspace';
 import { Dialog } from '../app/Dialog';
 import { RequestError } from '../app/RequestError';
 import { useQuery } from '../app/useQuery';
@@ -27,6 +27,7 @@ export function Gallery({ projectId, text, editor, context, splitRevision }: { p
   const [page, setPage] = useState(context.page);
   const [status, setStatus] = useState(context.status);
   const [split, setSplit] = useState(context.split);
+  const [label, setLabel] = useState(context.label ?? '');
   const [preview, setPreview] = useState<Asset>();
   const [results, setResults] = useState<UploadResult[]>([]);
   const [progress, setProgress] = useState<number | null>(null);
@@ -34,12 +35,13 @@ export function Gallery({ projectId, text, editor, context, splitRevision }: { p
   const [uploadError, setUploadError] = useState('');
   const input = useRef<HTMLInputElement>(null);
   const upload = useRef<AbortController | null>(null);
-  const images = useQuery<AssetPage>(assetQuery(projectId, page, status, split));
+  const labels = useQuery<Label[]>(`${projectPath(projectId)}/labels`);
+  const images = useQuery<AssetPage>(assetQuery(projectId, page, status, split, label));
   const pageCount = Math.max(1, Math.ceil((images.data?.total ?? 0) / (images.data?.page_size ?? 24)));
 
   useEffect(() => () => upload.current?.abort(), []);
 
-  useEffect(() => { if (splitRevision) images.refresh(); }, [splitRevision]);
+  useEffect(() => { if (splitRevision) { images.refresh(); labels.refresh(); } }, [splitRevision]);
 
   useEffect(() => {
     if (images.data && page > pageCount) setPage(pageCount);
@@ -96,6 +98,9 @@ export function Gallery({ projectId, text, editor, context, splitRevision }: { p
           <label>{text.split}<select value={split} onChange={(event) => { setPage(1); setSplit(event.target.value); }}>
             <option value="">{text.allSplits}</option>{splits.map((item) => <option key={item} value={item}>{text[item]}</option>)}
           </select></label>
+          <label>{text.classFilter}<select value={label} onChange={(event) => { setPage(1); setLabel(event.target.value); }}>
+            <option value="">{text.allClasses}</option>{labels.data?.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+          </select></label>
         </div>
       </div>
       {images.loading && <p role="status">{text.loading}</p>}
@@ -106,7 +111,7 @@ export function Gallery({ projectId, text, editor, context, splitRevision }: { p
           <span className="asset-thumb"><AssetImage src={assetMedia(projectId, asset.id, true)} name="" unavailable={text.previewMissing} lazy /></span>
           <span className="asset-info"><strong title={asset.original_name}>{asset.original_name}</strong>
             <span>{asset.width} × {asset.height} <span aria-hidden="true">·</span> <span className={`editor-badge badge-${asset.status}`}>{text[asset.status]}</span></span></span>
-        </button><a className="asset-edit" href={galleryRoute(projectId, { status, split, page }, asset.id)}>{editor.edit} <span aria-hidden="true">→</span></a></article>)}
+        </button><a className="asset-edit" href={galleryRoute(projectId, { status, split, label, page }, asset.id)}>{editor.edit} <span aria-hidden="true">→</span></a></article>)}
       </div>
       {images.data && pageCount > 1 && <div className="pagination">
         <button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)}>{text.previous}</button>
@@ -116,7 +121,7 @@ export function Gallery({ projectId, text, editor, context, splitRevision }: { p
       {preview && <Dialog title={preview.original_name} close={() => setPreview(undefined)} closeText={text.close} wide>
         <div className="large-preview"><AssetImage src={assetMedia(projectId, preview.id)} name={preview.original_name} unavailable={text.previewMissing} /></div>
         <p className="preview-details">{preview.width} × {preview.height} · {text[preview.status]} · {text[preview.split]}</p>
-        <div className="actions editor-dialog-actions"><a className="editor-action-link" href={galleryRoute(projectId, { status, split, page }, preview.id)}>{editor.edit}</a></div>
+        <div className="actions editor-dialog-actions"><a className="editor-action-link" href={galleryRoute(projectId, { status, split, label, page }, preview.id)}>{editor.edit}</a></div>
       </Dialog>}
     </section>
   );

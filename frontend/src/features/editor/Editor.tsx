@@ -49,7 +49,7 @@ function EditorSession({ projectId, assetId, context, text, locale, navigationGu
   initial: AssetDetail; initialProject: Project; classes: Label[];
 }) {
   const editor = editorMessages[locale];
-  const navigation = useQuery<AssetNavigation>(navigationPath(projectId, assetId, context.status, context.split));
+  const navigation = useQuery<AssetNavigation>(navigationPath(projectId, assetId, context.status, context.split, context.label ?? ''));
   const [project, setProject] = useState(initialProject);
   const [history, setHistory] = useState(() => initialHistory(contentOf(initial)));
   const historyRef = useRef(history);
@@ -254,8 +254,10 @@ function EditorSession({ projectId, assetId, context, text, locale, navigationGu
   const selectedBox = current.annotations.find((box) => box.id === selected);
   const labels = new Map(classes.map((label) => [label.id, label]));
   const navigationData = navigation.data;
-  const activeFilters = [context.status, context.split].filter(Boolean)
-    .map((value) => text[value as AnnotationContent['status'] | AnnotationContent['split']]);
+  const activeFilters = [
+    ...[context.status, context.split].filter(Boolean).map((value) => text[value as AnnotationContent['status'] | AnnotationContent['split']]),
+    ...(context.label ? [labels.get(context.label)?.name ?? editor.unknownClass] : []),
+  ];
   const assignedLabel = current.classification_label_id ? labels.get(current.classification_label_id) : undefined;
   const shortcuts = isClassification
     ? [['1–9', editor.classShortcut], ['Space', editor.keyboardPan], ['Ctrl+Z', editor.undo], ['Ctrl+Shift+Z / Ctrl+Y', editor.redo],

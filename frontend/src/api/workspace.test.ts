@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { assetMedia, assetQuery, read, write } from './workspace';
+import { assetMedia, assetQuery, navigationPath, read, write } from './workspace';
+import { galleryRoute, readGalleryContext } from '../features/editor/navigation';
 import { errorMessage, messages } from '../locales/messages';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -27,7 +28,12 @@ describe('workspace API', () => {
 
   it('escapes identifiers and only includes selected filters', () => {
     expect(assetQuery('a/b', 3, 'pending', '')).toBe('/api/v1/projects/a%2Fb/assets?page=3&status=pending');
+    expect(assetQuery('a/b', 1, 'labeled', 'train', 'lbl_1')).toBe('/api/v1/projects/a%2Fb/assets?page=1&status=labeled&split=train&label_id=lbl_1');
+    expect(navigationPath('a/b', 'img1', '', 'val', 'lbl_1')).toBe('/api/v1/projects/a%2Fb/assets/img1/navigation?split=val&label_id=lbl_1');
     expect(assetMedia('a/b', 'a?b', true)).toBe('/api/v1/projects/a%2Fb/assets/a%3Fb/media?thumbnail=true');
+    const route = galleryRoute('a'.repeat(32), { status: 'labeled', split: 'train', label: 'lbl_1', page: 2 });
+    expect(route).toContain('label=lbl_1');
+    expect(readGalleryContext(route.split('?')[1])).toEqual({ status: 'labeled', split: 'train', label: 'lbl_1', page: 2 });
   });
 
   it('preserves revision conflict status and passes an abort signal for a structured PUT', async () => {

@@ -105,7 +105,10 @@ export function ProjectDetail({ id, text, locale, context }: { id: string; text:
         <div className="page-heading detail-heading"><div><h1>{project.data.name}</h1><p>{project.data.task_type === 'image_classification' ? text.imageClassification : text.objectDetection}</p></div></div>
         <nav className="project-nav" aria-label={project.data.name}>
           {(Object.keys(tabs) as (keyof typeof tabs)[]).map((key) => <button type="button" key={key}
-            aria-pressed={tab === key} onClick={() => setTab(key)}>{tabs[key]}</button>)}
+            aria-pressed={tab === key} onClick={() => {
+              if (key === 'gallery' && tab === 'classes') setSplitRevision((value) => value + 1);
+              setTab(key);
+            }}>{tabs[key]}</button>)}
         </nav>
         <div hidden={tab !== 'gallery'}><Gallery projectId={id} text={text} editor={editorMessages[locale]} context={context} splitRevision={splitRevision} /></div>
         {tab === 'classes' && <Labels projectId={id} text={text} />}

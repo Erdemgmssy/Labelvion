@@ -157,10 +157,11 @@ export async function importDataset(format: ImportFormat, name: string, archive:
   return response.json() as Promise<DatasetImportPreview | Project>;
 }
 
-export function assetQuery(projectId: string, page: number, status: string, split: string): string {
+export function assetQuery(projectId: string, page: number, status: string, split: string, label = ''): string {
   const query = new URLSearchParams({ page: String(page) });
   if (status) query.set('status', status);
   if (split) query.set('split', split);
+  if (label) query.set('label_id', label);
   return `${projectPath(projectId)}/assets?${query}`;
 }
 
@@ -172,10 +173,11 @@ export function assetMedia(projectId: string, assetId: string, thumbnail = false
   return `${assetPath(projectId, assetId)}/media${thumbnail ? '?thumbnail=true' : ''}`;
 }
 
-export function navigationPath(projectId: string, assetId: string, status: string, split: string): string {
+export function navigationPath(projectId: string, assetId: string, status: string, split: string, label = ''): string {
   const query = new URLSearchParams();
   if (status) query.set('status', status);
   if (split) query.set('split', split);
+  if (label) query.set('label_id', label);
   return `${assetPath(projectId, assetId)}/navigation${query.size ? `?${query}` : ''}`;
 }
 

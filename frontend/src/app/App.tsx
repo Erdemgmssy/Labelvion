@@ -5,6 +5,8 @@ import { Editor } from '../features/editor/Editor';
 import { parseProjectRoute } from '../features/editor/navigation';
 import { localeStorageKey, messages, resolveLocale } from '../locales/messages';
 import type { Locale } from '../locales/messages';
+import { applyTheme, resolveTheme, themeStorageKey } from './theme';
+import type { Theme } from './theme';
 
 type ConnectionStatus = 'checking' | 'ready' | 'unavailable';
 
@@ -16,8 +18,19 @@ function initialLocale(): Locale {
   }
 }
 
+function initialTheme(): Theme {
+  const prefersDark = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    && window.matchMedia('(prefers-color-scheme: dark)').matches;
+  try {
+    return resolveTheme(localStorage.getItem(themeStorageKey), prefersDark);
+  } catch {
+    return resolveTheme(null, prefersDark);
+  }
+}
+
 export function App() {
   const [locale, setLocale] = useState(initialLocale);
+  const [theme, setTheme] = useState<Theme>(initialTheme);
   const [attempt, setAttempt] = useState(0);
   const [status, setStatus] = useState<ConnectionStatus>('checking');
   const [route, setRoute] = useState(() => window.location.hash);
@@ -41,6 +54,15 @@ export function App() {
     window.addEventListener('hashchange', navigate);
     return () => window.removeEventListener('hashchange', navigate);
   }, []);
+
+  useEffect(() => {
+    applyTheme(theme);
+    try {
+      localStorage.setItem(themeStorageKey, theme);
+    } catch {
+      // The selected theme remains usable when storage is unavailable.
+    }
+  }, [theme]);
 
   useEffect(() => {
     document.documentElement.lang = locale;
@@ -77,6 +99,17 @@ export function App() {
             <p role="status" className={`service ${status}`} title={text[status]}><span className="service-indicator" aria-hidden="true" />
               <span className="service-copy">{text[status]}</span></p>
             {status === 'unavailable' && <button type="button" onClick={retry}>{text.retry}</button>}
+            <button
+              type="button"
+              className="theme-toggle"
+              aria-pressed={theme === 'dark'}
+              aria-label={theme === 'dark' ? text.switchToLight : text.switchToDark}
+              title={theme === 'dark' ? text.switchToLight : text.switchToDark}
+              onClick={() => setTheme((current) => current === 'dark' ? 'light' : 'dark')}
+            >
+              <span aria-hidden="true">{theme === 'dark' ? '☀' : '☾'}</span>
+              <span className="theme-label">{theme === 'dark' ? text.lightTheme : text.darkTheme}</span>
+            </button>
             <label className="language"><span>{text.language}</span>
               <select value={locale} onChange={(event) => setLocale(event.target.value === 'tr' ? 'tr' : 'en')}>
                 <option value="tr" lang="tr">Türkçe</option><option value="en" lang="en">English</option>

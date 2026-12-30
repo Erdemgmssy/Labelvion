@@ -79,7 +79,12 @@ def require_project(database_path: Path, project_id: str) -> None:
         project_row(connection, project_id)
 
 
-def asset_filter(project_id: str, status: AssetStatus | None, split: AssetSplit | None) -> tuple[str, list[str]]:
+def asset_filter(
+    project_id: str,
+    status: AssetStatus | None,
+    split: AssetSplit | None,
+    label_id: str | None = None,
+) -> tuple[str, list[str]]:
     clauses = ["project_id = ?"]
     values = [project_id]
     if status is not None:
@@ -88,6 +93,12 @@ def asset_filter(project_id: str, status: AssetStatus | None, split: AssetSplit 
     if split is not None:
         clauses.append("split = ?")
         values.append(split)
+    if label_id is not None:
+        clauses.append(
+            "(EXISTS (SELECT 1 FROM annotations an WHERE an.project_id = assets.project_id AND an.asset_id = assets.id AND an.label_id = ?)"
+            " OR EXISTS (SELECT 1 FROM asset_classifications ac WHERE ac.project_id = assets.project_id AND ac.asset_id = assets.id AND ac.label_id = ?))"
+        )
+        values.extend([label_id, label_id])
     return " AND ".join(clauses), values
 
 
@@ -137,10 +148,11 @@ def media_router(root: Path, database_path: Path) -> APIRouter:
         project_id: str,
         status: AssetStatus | None = None,
         split: AssetSplit | None = None,
+        label_id: str | None = None,
         page: int = Query(1, ge=1, le=1_000_000),
         page_size: int = Query(24, ge=1, le=100),
     ) -> AssetPage:
-        where, values = asset_filter(project_id, status, split)
+        where, values = asset_filter(project_id, status, split, label_id)
         with connect(database_path, read_only=True, named_rows=True) as connection:
             connection.execute("BEGIN")
             project_row(connection, project_id)
@@ -174,8 +186,14 @@ def media_router(root: Path, database_path: Path) -> APIRouter:
         return AssetDetail(**saved)
 
     @router.get("/{asset_id}/navigation")
-    def navigation(project_id: str, asset_id: str, status: AssetStatus | None = None, split: AssetSplit | None = None) -> AssetNavigation:
-        where, values = asset_filter(project_id, status, split)
+    def navigation(
+        project_id: str,
+        asset_id: str,
+        status: AssetStatus | None = None,
+        split: AssetSplit | None = None,
+        label_id: str | None = None,
+    ) -> AssetNavigation:
+        where, values = asset_filter(project_id, status, split, label_id)
         with connect(database_path, read_only=True, named_rows=True) as connection:
             connection.execute("BEGIN")
             anchor = connection.execute("SELECT rowid AS sequence, * FROM assets WHERE project_id = ? AND id = ?", (project_id, asset_id)).fetchone()
@@ -185,7 +203,19 @@ def media_router(root: Path, database_path: Path) -> APIRouter:
             newer = connection.execute(f"SELECT * FROM assets WHERE {where} AND rowid > ? ORDER BY rowid ASC LIMIT 4", (*values, sequence)).fetchall()
             older = connection.execute(f"SELECT * FROM assets WHERE {where} AND rowid < ? ORDER BY rowid DESC LIMIT 4", (*values, sequence)).fetchall()
             before = connection.execute(f"SELECT count(*) FROM assets WHERE {where} AND rowid > ?", (*values, sequence)).fetchone()[0]
-            outside = (status is not None and anchor["status"] != status) or (split is not None and anchor["split"] != split)
+            label_match = True
+            if label_id is not None:
+                label_match = connection.execute(
+                    "SELECT 1 FROM assets WHERE project_id = ? AND id = ? AND ("
+                    "EXISTS (SELECT 1 FROM annotations an WHERE an.project_id = assets.project_id AND an.asset_id = assets.id AND an.label_id = ?)"
+                    " OR EXISTS (SELECT 1 FROM asset_classifications ac WHERE ac.project_id = assets.project_id AND ac.asset_id = assets.id AND ac.label_id = ?))",
+                    (project_id, asset_id, label_id, label_id),
+                ).fetchone() is not None
+            outside = (
+                (status is not None and anchor["status"] != status)
+                or (split is not None and anchor["split"] != split)
+                or not label_match
+            )
             total = connection.execute(f"SELECT count(*) FROM assets WHERE {where}", values).fetchone()[0] + int(outside)
             return AssetNavigation(
                 items=[Asset(**dict(row)) for row in [*reversed(newer), anchor, *older]],
